@@ -1,10 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
-
-interface ClinicUser {
-  full_name: string;
-  permissions: string[];
-}
+import { AccountSettings, FirstLogin, type ClinicUser } from "./accounts.js";
 
 function Inventory() {
   const [user, setUser] = useState<ClinicUser | null>(null);
@@ -77,16 +73,23 @@ function Inventory() {
       {error && <p role="alert">{error}</p>}
       {user ? (
         <>
-          <h2>Dashboard</h2>
-          <p>{user.full_name}</p>
-          <nav aria-label="Inventory">
-            {user.permissions.includes("move") && (
-              <>
-                <span>Receive</span> <span>Issue</span>
-              </>
-            )}
-            {user.permissions.includes("adjust") && <span>Adjust</span>}
-          </nav>
+          {user.must_change_password || !user.privacy_acknowledged_at ? (
+            <FirstLogin user={user} onChange={setUser} />
+          ) : (
+            <>
+              <h2>Dashboard</h2>
+              <p>{user.full_name}</p>
+              <nav aria-label="Inventory">
+                {user.permissions.includes("move") && (
+                  <>
+                    <span>Receive</span> <span>Issue</span>
+                  </>
+                )}
+                {user.permissions.includes("adjust") && <span>Adjust</span>}
+              </nav>
+              <AccountSettings user={user} onChange={setUser} />
+            </>
+          )}
           <button onClick={() => void signOut()}>Sign out</button>
         </>
       ) : (

@@ -1,5 +1,6 @@
 import { hash } from "@node-rs/argon2";
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import pg from "pg";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -28,12 +29,15 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
 
   beforeAll(async () => {
     await admin.query(`CREATE SCHEMA "${schema}"`);
-    await database.query(`CREATE TABLE users (
-      id uuid PRIMARY KEY DEFAULT gen_random_uuid(), full_name text NOT NULL,
-      email text NOT NULL UNIQUE, password_hash text NOT NULL, role text NOT NULL,
-      is_active boolean NOT NULL DEFAULT true, must_change_password boolean NOT NULL DEFAULT false,
-      failed_login_count integer NOT NULL DEFAULT 0, locked_until timestamptz, last_login_at timestamptz
-    )`);
+    await database.query(
+      await readFile(
+        new URL("../drizzle/0000_user_lifecycle.sql", import.meta.url),
+        "utf8",
+      ),
+    );
+    await database.query(
+      "INSERT INTO settings (id, clinic_name, dpo_name, dpo_email) VALUES (1, 'Test clinic', 'Clinic DPO', 'dpo@example.test')",
+    );
     for (const email of ["viewer@example.test", "lock@example.test"]) {
       await database.query(
         "INSERT INTO users (full_name, email, password_hash, role) VALUES ($1,$2,$3,'VIEWER')",
@@ -130,5 +134,175 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
       await database.query(expiry);
       expect((await agent.get("/api/v1/auth/me")).status).toBe(401);
     }
+  });
+
+  it("rejects a viewer trying to list users", async () => {
+    const agent = request.agent(app);
+    expect(
+      (
+        await agent
+          .post("/api/v1/auth/login")
+          .send({ email: "viewer@example.test", password })
+      ).status,
+    ).toBe(200);
+    expect((await agent.get("/api/v1/users")).status).toBe(403);
+  });
+
+  it("forces a password change, records privacy and profile updates, and revokes access after reset and deactivation", async () => {
+    const lifecycleApp = createApp({
+      checkDatabase: async () => true,
+      auth: { database, secret: randomUUID(), secure: false },
+    });
+    await database.query(
+      "INSERT INTO users (full_name, email, password_hash, role) VALUES ($1,$2,$3,'ADMIN')",
+      ["Clinic admin", "admin@example.test", await hash(password)],
+    );
+    const administrator = request.agent(lifecycleApp);
+    const employee = request.agent(lifecycleApp);
+    const login = (agent: typeof employee, email: string, credential: string) =>
+      agent.post("/api/v1/auth/login").send({ email, password: credential });
+    const csrf = (response: Awaited<ReturnType<typeof login>>) => {
+      const cookies = response.headers["set-cookie"] as unknown as string[];
+      return cookies
+        .find((value) => value.startsWith("csrf="))!
+        .split(";")[0]!
+        .slice(5);
+    };
+    const adminLogin = await login(
+      administrator,
+      "admin@example.test",
+      password,
+    );
+    expect(adminLogin.status).toBe(200);
+    const adminCsrf = csrf(adminLogin);
+    const adminPatch = (id: string, data: object) =>
+      administrator
+        .patch("/api/v1/users/" + id)
+        .set("X-CSRF-Token", adminCsrf)
+        .send(data);
+    expect(
+      (await adminPatch(adminLogin.body.id.toUpperCase(), { role: "VIEWER" }))
+        .status,
+    ).toBe(403);
+    const resetPassword = (id: string, temporary_password: string) =>
+      administrator
+        .post("/api/v1/users/" + id + "/reset-password")
+        .set("X-CSRF-Token", adminCsrf)
+        .send({ temporary_password });
+    expect(
+      (await resetPassword(adminLogin.body.id.toUpperCase(), password)).status,
+    ).toBe(403);
+    const created = await administrator
+      .post("/api/v1/users")
+      .set("X-CSRF-Token", adminCsrf)
+      .send({
+        full_name: "New employee",
+        email: "employee@example.test",
+        role: "STAFF",
+        temporary_password: password,
+      });
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({
+      must_change_password: true,
+      is_active: true,
+    });
+    expect(created.body).not.toHaveProperty("credential_version");
+    expect((await administrator.get("/api/v1/users")).body).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: created.body.id }),
+      ]),
+    );
+    expect((await adminPatch(created.body.id, { role: "VIEWER" })).status).toBe(
+      200,
+    );
+
+    const temporary = await login(employee, "employee@example.test", password);
+    expect(temporary.status).toBe(200);
+    const employeePatch = (token: string, data: object) =>
+      employee.patch("/api/v1/auth/me").set("X-CSRF-Token", token).send(data);
+    expect(
+      (await employeePatch(csrf(temporary), { full_name: "Updated employee" }))
+        .status,
+    ).toBe(403);
+    expect((await employee.get("/api/v1/auth/privacy-notice")).status).toBe(
+      403,
+    );
+    const replacement = "a-new-fixture-password";
+    const changePassword = (current: string) =>
+      employee
+        .post("/api/v1/auth/change-password")
+        .set("X-CSRF-Token", csrf(temporary))
+        .send({ current_password: current, new_password: replacement });
+    expect((await changePassword("wrong")).status).toBe(403);
+    expect((await changePassword(password)).status).toBe(204);
+    expect((await employee.get("/api/v1/auth/me")).status).toBe(401);
+    const active = await login(employee, "employee@example.test", replacement);
+    expect(active.status).toBe(200);
+    expect((await employee.get("/api/v1/auth/privacy-notice")).body).toEqual({
+      dpo_name: "Clinic DPO",
+      dpo_email: "dpo@example.test",
+    });
+    const acknowledge = () =>
+      employee
+        .post("/api/v1/auth/privacy-notice/acknowledge")
+        .set("X-CSRF-Token", csrf(active));
+    expect((await acknowledge()).body.privacy_acknowledged_at).toEqual(
+      expect.any(String),
+    );
+    expect((await acknowledge()).status).toBe(200);
+    expect(
+      (await employeePatch(csrf(active), { email: "VIEWER@example.test" }))
+        .status,
+    ).toBe(409);
+    const profile = await employeePatch(csrf(active), {
+      full_name: "Updated employee",
+      email: "updated@example.test",
+    });
+    expect(profile.status).toBe(200);
+    expect(profile.body.email).toBe("updated@example.test");
+
+    expect((await resetPassword(created.body.id, "password1234")).status).toBe(
+      400,
+    );
+    const reset = await resetPassword(created.body.id, password);
+    expect(reset.status).toBe(200);
+    expect((await employee.get("/api/v1/auth/me")).status).toBe(401);
+    expect(
+      (await login(employee, "updated@example.test", replacement)).status,
+    ).toBe(401);
+    expect(
+      (await login(employee, "updated@example.test", password)).body
+        .must_change_password,
+    ).toBe(true);
+    expect(
+      (await adminPatch(created.body.id, { is_active: false })).status,
+    ).toBe(200);
+    expect((await employee.get("/api/v1/auth/me")).status).toBe(401);
+    expect(
+      (await login(employee, "updated@example.test", password)).status,
+    ).toBe(401);
+
+    const { rows } = await database.query(
+      "SELECT action, before_data, after_data, performed_by FROM audit_log WHERE entity_id = $1 ORDER BY id",
+      [created.body.id],
+    );
+    expect(rows.map((row) => row.action)).toEqual([
+      "CREATE",
+      "UPDATE",
+      "PASSWORD_CHANGE",
+      "PRIVACY_ACKNOWLEDGE",
+      "UPDATE",
+      "PASSWORD_CHANGE",
+      "DEACTIVATE",
+    ]);
+    expect(rows[4]).toMatchObject({
+      performed_by: created.body.id,
+      before_data: { email: "employee@example.test" },
+      after_data: { email: "updated@example.test" },
+    });
+    expect(JSON.stringify(rows)).not.toMatch(/password_hash|fixture-password/);
+    await expect(database.query("DELETE FROM audit_log")).rejects.toMatchObject(
+      { code: "42501" },
+    );
   });
 });

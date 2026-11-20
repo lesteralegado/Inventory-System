@@ -8,6 +8,9 @@ export interface User {
   full_name: string;
   role: Role;
   must_change_password: boolean;
+  is_active: boolean;
+  credential_version: number;
+  privacy_acknowledged_at: Date | null;
 }
 
 interface LoginRow extends User {
@@ -17,7 +20,8 @@ interface LoginRow extends User {
   locked_until: Date | null;
 }
 
-const publicFields = "id, email, full_name, role, must_change_password";
+export const publicFields =
+  "id, email, full_name, role, must_change_password, is_active, credential_version, privacy_acknowledged_at";
 
 export function createUsers(database: Pool) {
   const dummyHash = hash("unused credential for timing equalization");
@@ -70,10 +74,22 @@ export function createUsers(database: Pool) {
           full_name,
           role,
           must_change_password,
+          is_active,
+          credential_version,
+          privacy_acknowledged_at,
         } = row;
         return {
           kind: "valid",
-          user: { id, email: address, full_name, role, must_change_password },
+          user: {
+            id,
+            email: address,
+            full_name,
+            role,
+            must_change_password,
+            is_active,
+            credential_version,
+            privacy_acknowledged_at,
+          },
         } as const;
       } finally {
         try {

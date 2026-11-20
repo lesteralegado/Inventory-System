@@ -4,7 +4,7 @@
 
 **Blocked by:** 02: Secure login and role-aware navigation.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] ADMIN can create, edit, deactivate, and reset users without allowing self-registration or self-role changes.
 - [ ] Temporary or reset passwords force a successful password change before other application use.

@@ -7,12 +7,14 @@ import type { Pool } from "pg";
 import { z } from "zod";
 import { permissionsFor } from "@clinic-inventory/shared";
 import { createUsers } from "./users.js";
+import { createLifecycleRoutes, userResponse } from "./lifecycle-routes.js";
 
 declare module "express-session" {
   interface SessionData {
     userId: string;
     issuedAt: number;
     csrf: string;
+    credentialVersion: number;
   }
 }
 
@@ -95,13 +97,14 @@ export function createAuth(database: Pool, secret: string, secure: boolean) {
         req.session.regenerate((error) => (error ? reject(error) : resolve())),
       );
       req.session.userId = result.user.id;
+      req.session.credentialVersion = result.user.credential_version;
       req.session.issuedAt = Date.now();
       req.session.csrf = randomBytes(32).toString("hex");
       await new Promise<void>((resolve, reject) =>
         req.session.save((error) => (error ? reject(error) : resolve())),
       );
       res.cookie("csrf", req.session.csrf, cookieOptions).json({
-        ...result.user,
+        ...userResponse(result.user),
         permissions: permissionsFor(result.user.role),
       });
     },
@@ -113,7 +116,10 @@ export function createAuth(database: Pool, secret: string, secure: boolean) {
       userId && issuedAt && Date.now() - issuedAt < absolute
         ? await users.get(userId)
         : undefined;
-    if (!user) {
+    if (
+      !user ||
+      user.credential_version !== (req.session.credentialVersion ?? 0)
+    ) {
       if (userId)
         await new Promise<void>((resolve, reject) =>
           req.session.destroy((error) => (error ? reject(error) : resolve())),
@@ -158,7 +164,10 @@ export function createAuth(database: Pool, secret: string, secure: boolean) {
     }),
   );
   router.get("/auth/me", (_req, res) =>
-    res.json({ ...res.locals.user, permissions: res.locals.permissions }),
+    res.json({
+      ...userResponse(res.locals.user),
+      permissions: res.locals.permissions,
+    }),
   );
   router.post("/auth/logout", (req, res, next) => {
     req.session.destroy((error) => {
@@ -169,6 +178,7 @@ export function createAuth(database: Pool, secret: string, secure: boolean) {
         .sendStatus(204);
     });
   });
+  router.use(createLifecycleRoutes(database));
   for (const [path, permission] of [
     ["/receipts", "move"],
     ["/issues", "move"],

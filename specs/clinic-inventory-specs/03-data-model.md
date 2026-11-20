@@ -14,6 +14,8 @@ Database: PostgreSQL 15 or newer. All primary keys are `uuid` generated with `ge
 | role | user_role NOT NULL | enum: ADMIN, MANAGER, STAFF, VIEWER |
 | is_active | boolean NOT NULL default true | |
 | must_change_password | boolean NOT NULL default false | |
+| credential_version | integer NOT NULL default 0 | Incremented on password changes, resets, and deactivation to invalidate existing sessions. |
+| privacy_acknowledged_at | timestamptz NULL | Time of the user's first privacy notice acknowledgment. |
 | failed_login_count | int NOT NULL default 0 | |
 | locked_until | timestamptz NULL | |
 | totp_secret | text NULL | Encrypted at rest (FR-AUTH-007) |

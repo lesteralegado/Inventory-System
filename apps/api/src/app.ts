@@ -38,6 +38,19 @@ export function createApp({
     next,
   ) => {
     if (res.headersSent) return next(error);
+    if (
+      error &&
+      typeof error === "object" &&
+      "code" in error &&
+      error.code === "23505" &&
+      "constraint" in error &&
+      error.constraint === "users_email_key"
+    ) {
+      res.status(409).json({
+        error: { code: "CONFLICT", message: "Email is already in use" },
+      });
+      return;
+    }
     const malformed = error instanceof SyntaxError;
     res.status(malformed ? 400 : 500).json({
       error: {

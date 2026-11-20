@@ -33,6 +33,8 @@ Standard error codes: `VALIDATION_ERROR` (400), `UNAUTHENTICATED` (401), `FORBID
 | GET | /auth/me | any | Returns current user and permissions. |
 | PATCH | /auth/me | any | Change the current user's `full_name` or `email`; enforces unique email and writes an audit entry. |
 | POST | /auth/change-password | any | Body: `{ current_password, new_password }`. Min 12 characters. |
+| GET | /auth/privacy-notice | any | Returns `{ dpo_name, dpo_email }` after any required password change. |
+| POST | /auth/privacy-notice/acknowledge | any | Accepts an empty object and returns the user with `privacy_acknowledged_at`. Repeating it preserves the original acknowledgment time. |
 | POST | /auth/totp/setup | ADMIN, MANAGER | Returns secret and QR URI (FR-AUTH-007). |
 | POST | /auth/totp/verify | ADMIN, MANAGER | Body: `{ code }`. |
 
