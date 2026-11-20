@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState } from "react";
+import { ActionForm, api } from "./forms.js";
 
 const roles = ["ADMIN", "MANAGER", "STAFF", "VIEWER"] as const;
 
@@ -14,74 +15,6 @@ interface Account {
 
 export interface ClinicUser extends Account {
   permissions: string[];
-}
-
-async function api<T>(
-  path: string,
-  method = "GET",
-  values?: object,
-): Promise<T> {
-  const csrf =
-    document.cookie
-      .split("; ")
-      .find((cookie) => cookie.startsWith("csrf="))
-      ?.slice(5) ?? "";
-  const response = await fetch("/api/v1" + path, {
-    method,
-    headers: values
-      ? { "Content-Type": "application/json", "X-CSRF-Token": csrf }
-      : undefined,
-    body: values ? JSON.stringify(values) : undefined,
-  });
-  if (!response.ok) {
-    const failure = await response.json();
-    throw new Error(failure.error.message);
-  }
-  return response.status === 204 ? (undefined as T) : response.json();
-}
-
-function ActionForm({
-  label,
-  action,
-  children,
-  reset = false,
-}: {
-  label: string;
-  action: (data: FormData) => Promise<void>;
-  children?: ReactNode;
-  reset?: boolean;
-}) {
-  const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<{ text: string; failed: boolean }>();
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    setBusy(true);
-    setFeedback(undefined);
-    try {
-      await action(new FormData(form));
-      if (reset) form.reset();
-      setFeedback({ text: "Saved.", failed: false });
-    } catch (error) {
-      setFeedback({
-        text: error instanceof Error ? error.message : "Unable to save.",
-        failed: true,
-      });
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <form onSubmit={submit}>
-      <fieldset disabled={busy}>
-        {children}
-        <button>{label}</button>
-        {feedback && (
-          <p role={feedback.failed ? "alert" : "status"}>{feedback.text}</p>
-        )}
-      </fieldset>
-    </form>
-  );
 }
 
 export function FirstLogin({

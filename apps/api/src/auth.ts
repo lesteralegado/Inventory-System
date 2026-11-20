@@ -8,6 +8,7 @@ import { z } from "zod";
 import { permissionsFor } from "@clinic-inventory/shared";
 import { createUsers } from "./users.js";
 import { createLifecycleRoutes, userResponse } from "./lifecycle-routes.js";
+import { createCatalogRoutes } from "./catalog-routes.js";
 
 declare module "express-session" {
   interface SessionData {
@@ -179,6 +180,7 @@ export function createAuth(database: Pool, secret: string, secure: boolean) {
     });
   });
   router.use(createLifecycleRoutes(database));
+  router.use(createCatalogRoutes(database));
   for (const [path, permission] of [
     ["/receipts", "move"],
     ["/issues", "move"],

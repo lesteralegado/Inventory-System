@@ -36,6 +36,12 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
       ),
     );
     await database.query(
+      await readFile(
+        new URL("../drizzle/0001_item_catalog.sql", import.meta.url),
+        "utf8",
+      ),
+    );
+    await database.query(
       "INSERT INTO settings (id, clinic_name, dpo_name, dpo_email) VALUES (1, 'Test clinic', 'Clinic DPO', 'dpo@example.test')",
     );
     for (const email of ["viewer@example.test", "lock@example.test"]) {
@@ -146,6 +152,193 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
       ).status,
     ).toBe(200);
     expect((await agent.get("/api/v1/users")).status).toBe(403);
+  });
+
+  it("manages catalog references, preserves item identities, and hides inactive items from lookup", async () => {
+    const catalogApp = createApp({
+      checkDatabase: async () => true,
+      auth: { database, secret: randomUUID(), secure: false },
+    });
+    await database.query(
+      "INSERT INTO users (full_name, email, password_hash, role) VALUES ($1,$2,$3,'MANAGER')",
+      ["Catalog manager", "catalog@example.test", await hash(password)],
+    );
+    const manager = request.agent(catalogApp);
+    const viewer = request.agent(catalogApp);
+    const signIn = async (agent: typeof manager, email: string) => {
+      const result = await agent
+        .post("/api/v1/auth/login")
+        .send({ email, password });
+      expect(result.status).toBe(200);
+      const cookies = result.headers["set-cookie"] as unknown as string[];
+      return cookies
+        .find((cookie) => cookie.startsWith("csrf="))!
+        .split(";")[0]!
+        .slice(5);
+    };
+    const token = await signIn(manager, "catalog@example.test");
+    const viewerToken = await signIn(viewer, "viewer@example.test");
+    const post = (path: string, payload: object) =>
+      manager
+        .post("/api/v1/" + path)
+        .set("X-CSRF-Token", token)
+        .send(payload);
+    const category = await post("categories", { name: "Clinic medicines" });
+    expect(category.status).toBe(201);
+    expect(
+      (
+        await viewer
+          .post("/api/v1/categories")
+          .set("X-CSRF-Token", viewerToken)
+          .send({ name: "Denied" })
+      ).status,
+    ).toBe(403);
+    const storage = await post("storage-locations", {
+      code: "A-1",
+      name: "Cabinet",
+    });
+    expect(storage.status).toBe(201);
+    const supplier = await post("suppliers", {
+      name: "Clinic supplier",
+      phone: "555-0123",
+    });
+    expect(supplier.status).toBe(201);
+    const payload = {
+      sku: "  MED-01  ",
+      barcode: "  Ab123  ",
+      name: "Pain relief",
+      generic_name: "Paracetamol",
+      category_id: category.body.id,
+      unit: "tablet",
+      reorder_level: 4,
+      storage_location_id: storage.body.id,
+      has_expiry: true,
+      is_controlled: false,
+    };
+    const item = await post("items", payload);
+    expect(item.status).toBe(201);
+    expect(item.body).toMatchObject({
+      sku: "MED-01",
+      barcode: "Ab123",
+      on_hand: 0,
+    });
+    const duplicateSku = await post("items", {
+      ...payload,
+      sku: "med-01",
+      barcode: "another",
+    });
+    expect(duplicateSku.status).toBe(400);
+    expect(duplicateSku.body.error.details).toEqual([
+      expect.objectContaining({ path: "sku" }),
+    ]);
+    const duplicateBarcode = await post("items", { ...payload, sku: "MED-02" });
+    expect(duplicateBarcode.status).toBe(400);
+    expect(duplicateBarcode.body.error.details).toEqual([
+      expect.objectContaining({ path: "barcode" }),
+    ]);
+    expect(
+      (await post("items", { ...payload, sku: "MED-02", barcode: "ab123" }))
+        .status,
+    ).toBe(201);
+    for (const q of ["PAIN", "para", "med-01", "ICINE"]) {
+      const result = await viewer.get("/api/v1/items").query({ q });
+      expect(result.body.data).toEqual(
+        expect.arrayContaining([expect.objectContaining({ id: item.body.id })]),
+      );
+    }
+    const lookup = (code: string) =>
+      viewer.get("/api/v1/items/lookup").query({ code });
+    expect((await lookup(" med-01 ")).body.id).toBe(item.body.id);
+    expect((await lookup(" Ab123 ")).body.id).toBe(item.body.id);
+    expect((await lookup("AB123")).status).toBe(404);
+    expect(
+      (
+        await post("items", {
+          ...payload,
+          name: "Matching code",
+          sku: "Ab123",
+          barcode: null,
+        })
+      ).status,
+    ).toBe(201);
+    expect((await lookup("Ab123")).status).toBe(409);
+    const identityPath = "/api/v1/items/identity";
+    expect(
+      (await viewer.get(identityPath).query({ field: "sku", value: "MED-01" }))
+        .status,
+    ).toBe(403);
+    const itemPath = "/api/v1/items/" + item.body.id;
+    expect(
+      (
+        await manager
+          .patch(itemPath)
+          .set("X-CSRF-Token", token)
+          .send({ name: "Updated name" })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await manager
+          .delete("/api/v1/categories/" + category.body.id)
+          .set("X-CSRF-Token", token)
+      ).status,
+    ).toBe(409);
+    expect(
+      (await post("items/" + item.body.id + "/deactivate", {})).status,
+    ).toBe(200);
+    expect((await lookup("MED-01")).status).toBe(404);
+    expect(
+      (
+        await manager
+          .get(identityPath)
+          .query({ field: "sku", value: " med-01 " })
+      ).body,
+    ).toEqual({ unavailable: true });
+    expect(
+      (
+        await manager
+          .get(identityPath)
+          .query({ field: "sku", value: "med-01", item_id: item.body.id })
+      ).body,
+    ).toEqual({ unavailable: false });
+    expect(
+      (await viewer.get("/api/v1/items").query({ q: "MED-01" })).body.data,
+    ).toEqual([]);
+    expect(
+      (
+        await viewer
+          .get("/api/v1/items")
+          .query({ q: "MED-01", include_inactive: "true" })
+      ).body.data,
+    ).toEqual([
+      expect.objectContaining({ id: item.body.id, is_active: false }),
+    ]);
+    expect((await viewer.get(itemPath)).body).toMatchObject({
+      is_active: false,
+      batches: [],
+      transactions: [],
+    });
+    const { rows } = await database.query(
+      "SELECT action, before_data, after_data FROM audit_log WHERE entity='items' AND entity_id=$1 ORDER BY id",
+      [item.body.id],
+    );
+    expect(rows).toMatchObject([
+      {
+        action: "CREATE",
+        before_data: null,
+        after_data: { name: "Pain relief", category_id: category.body.id },
+      },
+      {
+        action: "UPDATE",
+        before_data: { name: "Pain relief", sku: "MED-01" },
+        after_data: { name: "Updated name", sku: "MED-01" },
+      },
+      {
+        action: "DEACTIVATE",
+        before_data: { is_active: true },
+        after_data: { is_active: false },
+      },
+    ]);
   });
 
   it("forces a password change, records privacy and profile updates, and revokes access after reset and deactivation", async () => {

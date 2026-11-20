@@ -1,0 +1,45 @@
+.catalog nav,
+.catalog fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.catalog button,
+.catalog input:not([type="checkbox"]),
+.catalog select,
+.catalog summary {
+  min-height: 44px;
+}
+
+.catalog input,
+.catalog select,
+.catalog textarea {
+  max-width: 100%;
+}
+
+.catalog fieldset {
+  min-inline-size: 0;
+}
+
+.catalog summary {
+  align-content: center;
+  cursor: pointer;
+}
+
+.catalog-table {
+  overflow-x: auto;
+}
+
+.catalog table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.catalog th,
+.catalog td {
+  padding: 0.25rem 0.5rem;
+  border-bottom: 1px solid #d4dce3;
+}

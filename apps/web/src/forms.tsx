@@ -1,0 +1,77 @@
+import { useState, type FormEvent, type ReactNode } from "react";
+
+export async function api<T>(
+  path: string,
+  method = "GET",
+  values?: object,
+): Promise<T> {
+  const csrf =
+    document.cookie
+      .split("; ")
+      .find((cookie) => cookie.startsWith("csrf="))
+      ?.slice(5) ?? "";
+  const response = await fetch("/api/v1" + path, {
+    method,
+    headers: values
+      ? { "Content-Type": "application/json", "X-CSRF-Token": csrf }
+      : undefined,
+    body: values ? JSON.stringify(values) : undefined,
+  });
+  if (!response.ok) {
+    const failure = await response.json();
+    const { message, details } = failure.error;
+    const fields = Array.isArray(details)
+      ? details
+          .map((detail: { path: string; message: string }) =>
+            detail.path ? `${detail.path}: ${detail.message}` : detail.message,
+          )
+          .join(" ")
+      : "";
+    throw new Error(fields || message);
+  }
+  return response.status === 204 ? (undefined as T) : response.json();
+}
+
+export function ActionForm({
+  label,
+  action,
+  children,
+  reset = false,
+}: {
+  label: string;
+  action: (data: FormData) => Promise<void | false>;
+  children?: ReactNode;
+  reset?: boolean;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<{ text: string; failed: boolean }>();
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    setBusy(true);
+    setFeedback(undefined);
+    try {
+      if ((await action(new FormData(form))) === false) return;
+      if (reset) form.reset();
+      setFeedback({ text: "Saved.", failed: false });
+    } catch (error) {
+      setFeedback({
+        text: error instanceof Error ? error.message : "Unable to save.",
+        failed: true,
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <form onSubmit={submit}>
+      <fieldset disabled={busy}>
+        {children}
+        <button>{label}</button>
+        {feedback && (
+          <p role={feedback.failed ? "alert" : "status"}>{feedback.text}</p>
+        )}
+      </fieldset>
+    </form>
+  );
+}

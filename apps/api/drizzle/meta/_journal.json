@@ -8,6 +8,13 @@
       "when": 1795132800000,
       "tag": "0000_user_lifecycle",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795132800001,
+      "tag": "0001_item_catalog",
+      "breakpoints": true
     }
   ]
 }

@@ -1,11 +1,13 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { AccountSettings, FirstLogin, type ClinicUser } from "./accounts.js";
+import { Catalog } from "./catalog.js";
 
 function Inventory() {
   const [user, setUser] = useState<ClinicUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [showCatalog, setShowCatalog] = useState(false);
   useEffect(() => {
     void fetch("/api/v1/auth/me")
       .then(async (response) => {
@@ -61,6 +63,7 @@ function Inventory() {
       if (!response.ok && response.status !== 401)
         throw new Error("Logout failed");
       setUser(null);
+      setShowCatalog(false);
       setError("");
     } catch {
       setError("Unable to sign out. Try again.");
@@ -80,6 +83,12 @@ function Inventory() {
               <h2>Dashboard</h2>
               <p>{user.full_name}</p>
               <nav aria-label="Inventory">
+                <button
+                  aria-pressed={showCatalog}
+                  onClick={() => setShowCatalog((value) => !value)}
+                >
+                  Catalog
+                </button>
                 {user.permissions.includes("move") && (
                   <>
                     <span>Receive</span> <span>Issue</span>
@@ -87,7 +96,11 @@ function Inventory() {
                 )}
                 {user.permissions.includes("adjust") && <span>Adjust</span>}
               </nav>
-              <AccountSettings user={user} onChange={setUser} />
+              {showCatalog ? (
+                <Catalog editable={user.permissions.includes("catalog")} />
+              ) : (
+                <AccountSettings user={user} onChange={setUser} />
+              )}
             </>
           )}
           <button onClick={() => void signOut()}>Sign out</button>

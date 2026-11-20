@@ -76,7 +76,8 @@ Standard error codes: `VALIDATION_ERROR` (400), `UNAUTHENTICATED` (401), `FORBID
 | GET | /items/:id | any | Item detail with batches and on-hand |
 | PATCH | /items/:id | ADMIN, MANAGER | Update fields. Writes audit log. |
 | POST | /items/:id/deactivate | ADMIN, MANAGER | Sets `is_active = false` |
-| GET | /items/lookup | any | Query: `code` (matches SKU or barcode exactly). Used by scanners. Returns item or 404. |
+| GET | /items/lookup | any | Query: `code` (matches SKU or barcode exactly). Used by scanners. Returns the active item, 404 when unmatched, or 409 when two active items match. |
+| GET | /items/identity | ADMIN, MANAGER | Query: `field` (sku or barcode), `value`, optional `item_id` to exclude the item being edited. Returns `{ unavailable }`, including identifiers assigned to inactive items. |
 
 ## 7. Batches
 
