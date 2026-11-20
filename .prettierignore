@@ -1,0 +1,13 @@
+node_modules/
+.pnpm-store/
+**/dist/
+**/coverage/
+.agents/
+.claude/
+.scratch/
+docs/
+specs/
+AGENTS.md
+GLOSSARY.md
+skills-lock.json
+pnpm-lock.yaml

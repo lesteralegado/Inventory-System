@@ -1,0 +1,195 @@
+# 04. API Specification
+
+Base path: `/api/v1`. All requests and responses are JSON (`Content-Type: application/json`) unless stated otherwise. Dates use ISO 8601. Money fields are integers in centavos and end with `_centavos`.
+
+## 1. Conventions
+
+- **Authentication:** session cookie set by `POST /auth/login`. CSRF protection: require header `X-CSRF-Token` on all non-GET requests. Token is issued in a readable cookie.
+- **Pagination:** `?page=1&page_size=25` (max `page_size` = 100). Response includes `meta: { page, page_size, total }`.
+- **Sorting:** `?sort=name` or `?sort=-name` (descending).
+- **Errors:**
+
+```json
+{
+  "error": {
+    "code": "INSUFFICIENT_STOCK",
+    "message": "Only 4 units available in batch LT2024-118.",
+    "details": { "available": 4, "requested": 6 }
+  }
+}
+```
+
+Standard error codes: `VALIDATION_ERROR` (400), `UNAUTHENTICATED` (401), `FORBIDDEN` (403), `NOT_FOUND` (404), `CONFLICT` (409), `INSUFFICIENT_STOCK` (409), `APPROVAL_REQUIRED` (202 or 409, see transactions), `EXPIRED_BATCH` (409), `ACCOUNT_LOCKED` (423), `RATE_LIMITED` (429), `INTERNAL_ERROR` (500).
+
+- **Validation:** Zod schemas. On failure, `details` lists each field path and message.
+- **Rate limits:** 300 requests per minute per user; 10 login attempts per minute per IP.
+
+## 2. Auth
+
+| Method | Path | Role | Description |
+|--------|------|------|-------------|
+| POST | /auth/login | public | Body: `{ email, password }`. Sets session cookie. Returns user. |
+| POST | /auth/logout | any | Destroys session. |
+| GET | /auth/me | any | Returns current user and permissions. |
+| PATCH | /auth/me | any | Change the current user's `full_name` or `email`; enforces unique email and writes an audit entry. |
+| POST | /auth/change-password | any | Body: `{ current_password, new_password }`. Min 12 characters. |
+| POST | /auth/totp/setup | ADMIN, MANAGER | Returns secret and QR URI (FR-AUTH-007). |
+| POST | /auth/totp/verify | ADMIN, MANAGER | Body: `{ code }`. |
+
+## 3. Users (ADMIN)
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | /users | List users |
+| POST | /users | Create user. Body: `{ full_name, email, role, temporary_password }`. Sets `must_change_password = true`. |
+| PATCH | /users/:id | Update name, role, or is_active |
+| POST | /users/:id/reset-password | Body: `{ temporary_password }` |
+
+## 4. Categories and storage locations
+
+| Method | Path | Role | Description |
+|--------|------|------|-------------|
+| GET | /categories | any | List |
+| POST | /categories | ADMIN, MANAGER | Create |
+| PATCH | /categories/:id | ADMIN, MANAGER | Rename |
+| DELETE | /categories/:id | ADMIN, MANAGER | Fails with CONFLICT if items use it |
+| GET | /storage-locations | any | List |
+| POST | /storage-locations | ADMIN, MANAGER | Create |
+| PATCH | /storage-locations/:id | ADMIN, MANAGER | Update or deactivate |
+
+## 5. Suppliers
+
+| Method | Path | Role | Description |
+|--------|------|------|-------------|
+| GET | /suppliers | any | List, search by name |
+| POST | /suppliers | ADMIN, MANAGER | Create |
+| PATCH | /suppliers/:id | ADMIN, MANAGER | Update or deactivate |
+
+## 6. Items
+
+| Method | Path | Role | Description |
+|--------|------|------|-------------|
+| GET | /items | any | Query: `q`, `category_id`, `status` (OK, LOW, OUT), `include_inactive`. Returns item with stock summary. |
+| POST | /items | ADMIN, MANAGER | Create. Body: `{ sku, barcode?, name, generic_name?, category_id, unit, reorder_level, storage_location_id?, has_expiry, is_controlled, notes? }` |
+| GET | /items/:id | any | Item detail with batches and on-hand |
+| PATCH | /items/:id | ADMIN, MANAGER | Update fields. Writes audit log. |
+| POST | /items/:id/deactivate | ADMIN, MANAGER | Sets `is_active = false` |
+| GET | /items/lookup | any | Query: `code` (matches SKU or barcode exactly). Used by scanners. Returns item or 404. |
+
+## 7. Batches
+
+| Method | Path | Role | Description |
+|--------|------|------|-------------|
+| GET | /items/:id/batches | any | Query: `include_empty` (default false) |
+| GET | /batches/:id | any | Batch detail with on-hand |
+
+Batches are created through receiving, not directly.
+
+## 8. Receiving
+
+| Method | Path | Role | Description |
+|--------|------|------|-------------|
+| POST | /receipts | ADMIN, MANAGER, STAFF | Multi-line receiving. Body below. |
+| GET | /receipts/:id | any | Receipt header and its RECEIVE transactions; used by the success and print views. |
+
+```json
+{
+  "delivery_reference": "DR-2026-0412",
+  "supplier_id": "uuid",
+  "received_on": "2026-11-20",
+  "notes": "Delivered by courier",
+  "lines": [
+    {
+      "item_id": "uuid",
+      "batch_number": "LT2026-118",
+      "expiry_date": "2027-08-31",
+      "quantity": 50,
+      "unit_cost_centavos": 1250
+    }
+  ]
+}
+```
+
+Response `201`: receipt summary with created batch IDs and transaction IDs. All lines commit or none do. A confirmed Receipt and its RECEIVE transactions are immutable; corrections use transaction reversals.
+
+## 9. Issuing
+
+| Method | Path | Role | Description |
+|--------|------|------|-------------|
+| GET | /items/:id/issue-suggestion | any | Query: `quantity`. Returns FEFO allocation: `[{ batch_id, batch_number, expiry_date, available, take }]`. |
+| POST | /issues | ADMIN, MANAGER, STAFF | Body: `{ reference?, destination, lines: [{ item_id, quantity, batch_id?, authorized_receiver?, expired_override_reason? }] }`. The pilot accepts exactly one item line; if `batch_id` is omitted, FEFO allocation may split that item across batches. `expired_override_reason` is accepted only from MANAGER or ADMIN and is required for an expired batch. Returns created transactions. |
+
+## 10. Returns
+
+| Method | Path | Role | Description |
+|--------|------|------|-------------|
+| POST | /returns | ADMIN, MANAGER, STAFF | Body: `{ related_txn_id, quantity, notes? }`. Validates against remaining issued quantity. |
+
+## 11. Adjustments and disposal
+
+| Method | Path | Role | Description |
+|--------|------|------|-------------|
+| POST | /adjustments | ADMIN, MANAGER | Body: `{ batch_id, qty_change, reason, note? }`. If the approval threshold is exceeded and the requester is MANAGER, returns `202` with `status: PENDING` and an approval ID. ADMIN may also be subject to threshold; same rule applies. |
+| POST | /disposals | ADMIN, MANAGER | Body: `{ batch_id, quantity, reason, note? }`. Same approval logic. |
+| GET | /approvals | ADMIN, MANAGER | Query: `status` |
+| POST | /approvals/:id/approve | ADMIN, MANAGER | Fails with FORBIDDEN if the approver is the requester. |
+| POST | /approvals/:id/reject | ADMIN, MANAGER | Body: `{ decision_note }` |
+
+Reversals (correcting a wrong transaction): `POST /transactions/:id/reverse` with body `{ reason }`, ADMIN or MANAGER only. Creates a REVERSAL transaction. A transaction may have only one direct reversal; a reversal may itself be reversed. Reject a stock-reducing reversal if it would make batch on-hand negative.
+
+## 12. Stock, alerts, and dashboard
+
+| Method | Path | Role | Description |
+|--------|------|------|-------------|
+| GET | /stock | any | Query: `status`, `category_id`, `q`. Returns item-level stock. |
+| GET | /stock/batches | any | Query: `expiring_within_days`, `expired`, `with_stock` |
+| GET | /alerts | any | Query: `type` (LOW, OUT, NEAR_EXPIRY, EXPIRED_WITH_STOCK) |
+| GET | /dashboard | any | Counts for OUT, LOW, NEAR_EXPIRY, and EXPIRED_WITH_STOCK; the 10 highest-severity active alerts; and the last 10 transactions |
+
+## 13. Transactions
+
+| Method | Path | Role | Description |
+|--------|------|------|-------------|
+| GET | /transactions | any | Query: `from`, `to`, `type`, `item_id`, `batch_id`, `performed_by`, `page`, `page_size` |
+| GET | /transactions/:id | any | Single transaction |
+
+No POST, PATCH, or DELETE on this resource except the reversal endpoint above.
+
+## 14. Reports
+
+All reports support `format=json` (default) or `format=csv`.
+
+| Method | Path | Role | Description |
+|--------|------|------|-------------|
+| GET | /reports/valuation | any | Query: `as_of` (date), `category_id?` |
+| GET | /reports/usage | any | Query: `from`, `to`, `group_by` (item, destination) |
+| GET | /reports/expiry | any | Query: `within_days` |
+| GET | /reports/adjustments | ADMIN, MANAGER, VIEWER | Query: `from`, `to` |
+| GET | /reports/reorder | any | Returns suggested order quantities |
+
+## 15. Import and export
+
+| Method | Path | Role | Description |
+|--------|------|------|-------------|
+| GET | /import/items/template | ADMIN, MANAGER | Returns CSV template |
+| POST | /import/items/preview | ADMIN, MANAGER | Multipart upload. Returns valid rows and row errors. Does not write. Returns `import_id`. |
+| POST | /import/items/:import_id/commit | ADMIN, MANAGER | Commits the previewed file. All-or-nothing. |
+| POST | /import/opening-stock/preview | ADMIN, MANAGER | Same pattern for opening stock |
+| POST | /import/opening-stock/:import_id/commit | ADMIN, MANAGER | |
+| GET | /export/items.csv | any with export permission | |
+| GET | /export/transactions.csv | any with export permission | Query: same filters as /transactions |
+
+Uploaded import files are stored for 24 hours and then deleted.
+
+## 16. Settings
+
+| Method | Path | Role | Description |
+|--------|------|------|-------------|
+| GET | /settings | any | |
+| PATCH | /settings | ADMIN | Update allowed fields, including `dpo_name` and `dpo_email` |
+
+## 17. Health
+
+| Method | Path | Role | Description |
+|--------|------|------|-------------|
+| GET | /health | public | Returns `{ status: "ok", db: "ok" }`. No sensitive details. |
