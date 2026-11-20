@@ -1,0 +1,187 @@
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import connectPgSimple from "connect-pg-simple";
+import express from "express";
+import rateLimit from "express-rate-limit";
+import session from "express-session";
+import type { Pool } from "pg";
+import { z } from "zod";
+import { permissionsFor } from "@clinic-inventory/shared";
+import { createUsers } from "./users.js";
+
+declare module "express-session" {
+  interface SessionData {
+    userId: string;
+    issuedAt: number;
+    csrf: string;
+  }
+}
+
+const idle = 30 * 60_000;
+const absolute = 8 * 60 * 60_000;
+const login = z.strictObject({
+  email: z.string().trim().email().max(254),
+  password: z.string().min(1).max(1024),
+});
+const cookie = { sameSite: "lax" as const, path: "/" };
+const Store = connectPgSimple(session);
+
+export function createAuth(database: Pool, secret: string, secure: boolean) {
+  const router = express.Router();
+  const users = createUsers(database);
+  const cookieOptions = { ...cookie, secure };
+  router.use((_req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    next();
+  });
+  router.use(express.json({ limit: "8kb" }));
+  router.use(
+    session({
+      name: "sid",
+      store: new Store({ pool: database, createTableIfMissing: true }),
+      secret,
+      resave: false,
+      saveUninitialized: false,
+      rolling: true,
+      cookie: { ...cookieOptions, httpOnly: true, maxAge: idle },
+    }),
+  );
+
+  router.post(
+    "/auth/login",
+    rateLimit({
+      windowMs: 60_000,
+      limit: 10,
+      message: {
+        error: { code: "RATE_LIMITED", message: "Too many login attempts" },
+      },
+    }),
+    async (req, res) => {
+      const input = login.safeParse(req.body);
+      if (!input.success) {
+        res.status(400).json({
+          error: {
+            code: "VALIDATION_ERROR",
+            message: "Enter a valid email and password",
+            details: input.error.issues.map((issue) => ({
+              path: issue.path.join("."),
+              message: issue.message,
+            })),
+          },
+        });
+        return;
+      }
+      const origin = req.get("Origin");
+      if (origin && origin !== process.env.APP_URL) {
+        res.status(403).json({
+          error: { code: "FORBIDDEN", message: "Unexpected request origin" },
+        });
+        return;
+      }
+      const result = await users.authenticate(
+        input.data.email,
+        input.data.password,
+      );
+      if (result.kind !== "valid") {
+        res.status(result.kind === "locked" ? 423 : 401).json({
+          error: {
+            code:
+              result.kind === "locked" ? "ACCOUNT_LOCKED" : "UNAUTHENTICATED",
+            message: "Unable to sign in",
+          },
+        });
+        return;
+      }
+      await new Promise<void>((resolve, reject) =>
+        req.session.regenerate((error) => (error ? reject(error) : resolve())),
+      );
+      req.session.userId = result.user.id;
+      req.session.issuedAt = Date.now();
+      req.session.csrf = randomBytes(32).toString("hex");
+      await new Promise<void>((resolve, reject) =>
+        req.session.save((error) => (error ? reject(error) : resolve())),
+      );
+      res.cookie("csrf", req.session.csrf, cookieOptions).json({
+        ...result.user,
+        permissions: permissionsFor(result.user.role),
+      });
+    },
+  );
+
+  router.use(async (req, res, next) => {
+    const { userId, issuedAt, csrf } = req.session;
+    const user =
+      userId && issuedAt && Date.now() - issuedAt < absolute
+        ? await users.get(userId)
+        : undefined;
+    if (!user) {
+      if (userId)
+        await new Promise<void>((resolve, reject) =>
+          req.session.destroy((error) => (error ? reject(error) : resolve())),
+        );
+      res.status(401).json({
+        error: { code: "UNAUTHENTICATED", message: "Sign in required" },
+      });
+      return;
+    }
+    if (!["GET", "HEAD", "OPTIONS"].includes(req.method)) {
+      const header = Buffer.from(req.get("X-CSRF-Token") ?? "");
+      const expected = Buffer.from(csrf ?? "");
+      const cookieValue = req.headers.cookie
+        ?.split(";")
+        .map((value) => value.trim())
+        .find((value) => value.startsWith("csrf="))
+        ?.slice(5);
+      if (
+        !expected.length ||
+        cookieValue !== csrf ||
+        header.length !== expected.length ||
+        !timingSafeEqual(header, expected)
+      ) {
+        res.status(403).json({
+          error: { code: "FORBIDDEN", message: "Invalid CSRF token" },
+        });
+        return;
+      }
+    }
+    res.locals.user = user;
+    res.locals.permissions = permissionsFor(user.role);
+    next();
+  });
+  router.use(
+    rateLimit({
+      windowMs: 60_000,
+      limit: 300,
+      keyGenerator: (_req, res) => res.locals.user.id,
+      message: {
+        error: { code: "RATE_LIMITED", message: "Too many requests" },
+      },
+    }),
+  );
+  router.get("/auth/me", (_req, res) =>
+    res.json({ ...res.locals.user, permissions: res.locals.permissions }),
+  );
+  router.post("/auth/logout", (req, res, next) => {
+    req.session.destroy((error) => {
+      if (error) return next(error);
+      res
+        .clearCookie("sid", { ...cookieOptions, httpOnly: true })
+        .clearCookie("csrf", cookieOptions)
+        .sendStatus(204);
+    });
+  });
+  for (const [path, permission] of [
+    ["/receipts", "move"],
+    ["/issues", "move"],
+    ["/adjustments", "adjust"],
+    ["/disposals", "adjust"],
+  ] as const) {
+    router.post(path, (_req, res, next) => {
+      const allowed: readonly string[] = res.locals.permissions;
+      if (allowed.includes(permission)) return next();
+      res.status(403).json({
+        error: { code: "FORBIDDEN", message: "Insufficient permissions" },
+      });
+    });
+  }
+  return router;
+}

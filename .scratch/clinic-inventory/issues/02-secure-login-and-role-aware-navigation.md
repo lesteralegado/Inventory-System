@@ -4,7 +4,7 @@
 
 **Blocked by:** 01: Establish the runnable project baseline.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Valid users can log in and out through secure server-side sessions with a 30-minute idle and 8-hour absolute lifetime.
 - [ ] Five failed passwords lock the account for 15 minutes, inactive users cannot log in, and login responses do not disclose whether an email exists.
