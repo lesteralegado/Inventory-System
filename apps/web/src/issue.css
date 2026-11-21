@@ -1,0 +1,31 @@
+﻿.issue-stock {
+  max-inline-size: 55rem;
+  overflow-wrap: anywhere;
+}
+
+.issue-stock .issue-fields,
+.issue-review {
+  display: grid;
+  justify-items: start;
+  gap: 0.85rem;
+}
+
+.issue-fields .ops-field {
+  width: min(100%, 30rem);
+}
+
+.issue-review .ops-table {
+  width: 100%;
+}
+
+.issue-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.issue-error {
+  background: #fff1ed;
+  color: #832823;
+  padding: 0.65rem;
+}

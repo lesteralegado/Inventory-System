@@ -35,6 +35,13 @@
 - Option chosen (temporary): Use supplierless receipts dated on the import day, in file order with up to 50 lines per receipt. All receipts and their ledger entries commit together. Accept the unit cost in whole centavos, as on the receiving API.
 - Owner to confirm: Project maintainer.
 
+## 2026-11-21: Confirmed issue allocations and expired batch selection
+
+- Spec reference: FR-ISS-002, FR-ISS-004, FR-ISS-005, API issue endpoints, and UI section 3.7.
+- Question: How should a client confirm a reviewed split if stock changes before save, and can FEFO select an expired batch automatically?
+- Option chosen (temporary): Clients must include the reviewed batch IDs and quantities for a split. Reject a changed allocation and ask for a new review. Managers and administrators must explicitly select an expired batch and supply a reason.
+- Owner to confirm: Project maintainer.
+
 Agents log unresolved ambiguities here. Format:
 
 ## YYYY-MM-DD: short title

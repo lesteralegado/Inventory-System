@@ -1,4 +1,5 @@
 import { createOpeningStockRoutes } from "./opening-stock.js";
+import { createIssueRoutes } from "./issue-routes.js";
 import { createItemImportRoutes } from "./item-import.js";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import connectPgSimple from "connect-pg-simple";
@@ -189,8 +190,8 @@ export function createAuth(database: Pool, secret: string, secure: boolean) {
   router.use(createOpeningStockRoutes(database));
   router.use(createReceivingRoutes(database));
   router.use(createStockRoutes(database));
+  router.use(createIssueRoutes(database));
   for (const [path, permission] of [
-    ["/issues", "move"],
     ["/adjustments", "adjust"],
     ["/disposals", "adjust"],
   ] as const) {

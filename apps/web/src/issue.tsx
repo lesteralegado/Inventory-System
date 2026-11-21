@@ -1,0 +1,479 @@
+﻿import { useEffect, useState, type FormEvent } from "react";
+import type { ItemDetail } from "./catalog.js";
+import { api } from "./forms.js";
+import "./issue.css";
+
+type Item = Pick<
+  ItemDetail,
+  "id" | "sku" | "barcode" | "name" | "unit" | "is_controlled"
+>;
+type Batch = ItemDetail["batches"][number];
+type Allocation = {
+  batch_id: string;
+  batch_number: string;
+  expiry_date: string | null;
+  available: number;
+  take: number;
+};
+type Review = {
+  allocations: Allocation[];
+  destination: string;
+  reference: string;
+  line: {
+    item_id: string;
+    quantity: number;
+    batch_id?: string;
+    authorized_receiver?: string;
+    expired_override_reason?: string;
+  };
+};
+const clinicDate = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Manila",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+export default function IssueStock({
+  initialItem,
+  canOverrideExpiry,
+  destinations,
+  onDestination,
+}: {
+  initialItem?: ItemDetail;
+  canOverrideExpiry: boolean;
+  destinations: string[];
+  onDestination: (value: string) => void;
+}) {
+  const [item, setItem] = useState<Item | undefined>(initialItem);
+  const [batches, setBatches] = useState(initialItem?.batches ?? []);
+  const [batchId, setBatchId] = useState("");
+  const [search, setSearch] = useState("");
+  const [candidates, setCandidates] = useState<Item[]>();
+  const [quantityText, setQuantityText] = useState("");
+  const [suggestion, setSuggestion] = useState<{
+    key: string;
+    batches: Allocation[];
+  }>();
+  const [review, setReview] = useState<Review>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState<{
+    quantity: number;
+    unit: string;
+    ids: string[];
+  }>();
+  const chosen = batches.find((batch) => batch.id === batchId);
+  const today = clinicDate.format(new Date());
+  const isExpired = (batch: Batch) =>
+    Boolean(batch.expiry_date && batch.expiry_date < today);
+  const expired = chosen && isExpired(chosen);
+
+  const quantity = Number(quantityText);
+  const suggestionPath =
+    item && Number.isInteger(quantity) && quantity > 0 && quantity <= 2147483647
+      ? "/items/" + item.id + "/issue-suggestion?quantity=" + quantity
+      : undefined;
+
+  useEffect(() => {
+    if (!suggestionPath) return;
+    let current = true;
+    const timer = window.setTimeout(() => {
+      void api<Allocation[]>(suggestionPath)
+        .then((batches) => {
+          if (current) setSuggestion({ key: suggestionPath, batches });
+        })
+        .catch(() => {
+          if (current) setSuggestion(undefined);
+        });
+    }, 200);
+    return () => {
+      current = false;
+      window.clearTimeout(timer);
+    };
+  }, [suggestionPath]);
+
+  async function run(action: () => Promise<void>) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Unable to complete the issue.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function select(next: Item) {
+    const stock = await api<Batch[]>("/items/" + next.id + "/batches");
+    setItem(next);
+    setBatchId("");
+    setBatches(stock);
+    setCandidates(undefined);
+    setSuccess(undefined);
+  }
+
+  function find(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const query = search.trim();
+    if (!query) return;
+    void run(async () => {
+      setCandidates(undefined);
+      const lookup = await fetch(
+        "/api/v1/items/lookup?" + new URLSearchParams({ code: query }),
+      );
+      if (lookup.ok) {
+        await select((await lookup.json()) as Item);
+        return;
+      }
+      if (lookup.status !== 404 && lookup.status !== 409) {
+        const failure = await lookup.json().catch(() => undefined);
+        throw new Error(
+          failure?.error?.message ?? "Unable to look up the item.",
+        );
+      }
+      const result = await api<{ data: Item[] }>(
+        "/items?" + new URLSearchParams({ q: query }),
+      );
+      setCandidates(result.data);
+    });
+  }
+
+  function prepare(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!item || busy || (expired && !canOverrideExpiry)) return;
+    const fields = new FormData(event.currentTarget);
+    const destination = String(fields.get("destination")).trim();
+    const receiver = String(fields.get("receiver") ?? "").trim();
+    const reason = String(fields.get("reason") ?? "").trim();
+    const quantity = Number(fields.get("quantity"));
+    void run(async () => {
+      if (!destination) throw new Error("Enter a destination or purpose.");
+      if (item.is_controlled && !receiver)
+        throw new Error("Enter the authorized clinic staff receiver.");
+      if (expired && !reason)
+        throw new Error("Enter the expiry override reason.");
+      let allocations: Allocation[];
+      if (chosen) {
+        const updated = await api<Batch[]>("/items/" + item.id + "/batches");
+        setBatches(updated);
+        const current = updated.find((batch) => batch.id === chosen.id);
+        if (!current || quantity > current.on_hand) {
+          if (!current) setBatchId("");
+          throw new Error(
+            `Only ${current?.on_hand ?? 0} available in this batch. Requested ${quantity}.`,
+          );
+        }
+        allocations = [
+          {
+            batch_id: current.id,
+            batch_number: current.batch_number,
+            expiry_date: current.expiry_date,
+            available: current.on_hand,
+            take: quantity,
+          },
+        ];
+      } else {
+        allocations = await api<Allocation[]>(
+          "/items/" + item.id + "/issue-suggestion?quantity=" + quantity,
+        );
+      }
+      setReview({
+        destination,
+        reference: String(fields.get("reference") ?? "").trim(),
+        allocations,
+        line: {
+          item_id: item.id,
+          quantity,
+          batch_id: chosen?.id,
+          authorized_receiver: item.is_controlled ? receiver : undefined,
+          expired_override_reason: expired ? reason : undefined,
+        },
+      });
+    });
+  }
+
+  function confirm() {
+    if (!review || !item) return;
+    void run(async () => {
+      try {
+        const result = await api<{ id: string }[]>("/issues", "POST", {
+          destination: review.destination,
+          reference: review.reference,
+          lines: [review.line],
+          expected_allocation: review.allocations.map(({ batch_id, take }) => ({
+            batch_id,
+            take,
+          })),
+        });
+        onDestination(review.destination);
+        setQuantityText("");
+        setSuccess({
+          quantity: review.line.quantity,
+          unit: item.unit,
+          ids: result.map(({ id }) => id),
+        });
+        setReview(undefined);
+        setItem(undefined);
+        setSearch("");
+      } catch (error) {
+        setReview(undefined);
+        if (chosen) {
+          try {
+            setBatches(await api<Batch[]>("/items/" + item.id + "/batches"));
+          } catch {
+            /* Keep the last details if refreshing fails. */
+          }
+          setBatchId("");
+        }
+        throw error;
+      }
+    });
+  }
+
+  return (
+    <section className="ops-view issue-stock">
+      <h2>Issue stock</h2>
+      {error && (
+        <p className="ops-message issue-error" role="alert">
+          {error}
+        </p>
+      )}
+      {success && (
+        <div className="ops-message" role="status">
+          Issued {success.quantity} {success.unit}.
+          <ul>
+            {success.ids.map((id) => (
+              <li key={id}>Transaction {id}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {!item && (
+        <>
+          <form className="ops-filters" onSubmit={find}>
+            <label className="ops-field">
+              Search by item, SKU or barcode
+              <input
+                required
+                maxLength={200}
+                value={search}
+                disabled={busy}
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                  setCandidates(undefined);
+                  setError("");
+                }}
+              />
+            </label>
+            <button disabled={busy} className="ops-primary">
+              Find item
+            </button>
+          </form>
+          {candidates &&
+            (candidates.length ? (
+              <ul className="ops-list">
+                {candidates.map((candidate) => (
+                  <li key={candidate.id}>
+                    <button
+                      disabled={busy}
+                      className="ops-item"
+                      onClick={() => void run(() => select(candidate))}
+                    >
+                      {candidate.name} ({candidate.sku})
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p role="status">No active items match that search.</p>
+            ))}
+        </>
+      )}
+      {item && (
+        <>
+          <div className="ops-heading">
+            <h3>
+              {item.name} <span className="ops-muted">{item.sku}</span>
+            </h3>
+            <button
+              disabled={busy || Boolean(review)}
+              onClick={() => {
+                setItem(undefined);
+                setSearch("");
+                setError("");
+              }}
+            >
+              Change item
+            </button>
+          </div>
+          <form hidden={Boolean(review)} onSubmit={prepare}>
+            <fieldset
+              className="issue-fields"
+              disabled={busy || Boolean(review)}
+            >
+              <label className="ops-field">
+                Destination or purpose
+                <input
+                  name="destination"
+                  list="issue-destinations"
+                  required
+                  maxLength={100}
+                  aria-describedby="issue-privacy"
+                />
+              </label>
+              <datalist id="issue-destinations">
+                {destinations.map((value) => (
+                  <option key={value} value={value} />
+                ))}
+              </datalist>
+              <label className="ops-field">
+                Reference (optional)
+                <input
+                  name="reference"
+                  maxLength={200}
+                  aria-describedby="issue-privacy"
+                />
+              </label>
+              <p id="issue-privacy" className="ops-muted">
+                Do not enter patient names or identifiers.
+              </p>
+              <label className="ops-field">
+                Quantity
+                <input
+                  name="quantity"
+                  value={quantityText}
+                  onChange={(event) => setQuantityText(event.target.value)}
+                  type="number"
+                  min={1}
+                  max={2147483647}
+                  step={1}
+                  required
+                />
+              </label>
+              {suggestionPath && suggestion?.key === suggestionPath && (
+                <p className="ops-muted">
+                  Earliest expiry first:{" "}
+                  {suggestion.batches
+                    .map(
+                      ({ batch_number, take }) =>
+                        batch_number + " (" + take + ")",
+                    )
+                    .join(", ")}
+                </p>
+              )}
+              <label className="ops-field">
+                Batch allocation
+                <select
+                  value={batchId}
+                  onChange={(event) => setBatchId(event.target.value)}
+                >
+                  <option value="">Earliest expiry first (FEFO)</option>
+                  {batches
+                    .filter((batch) => batch.on_hand > 0)
+                    .map((batch) => (
+                      <option key={batch.id} value={batch.id}>
+                        {batch.batch_number} ·{" "}
+                        {batch.expiry_date ?? "No expiry"} · {batch.on_hand}{" "}
+                        available{isExpired(batch) ? " · Expired" : ""}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              {item.is_controlled && (
+                <label className="ops-field">
+                  Authorized receiver name
+                  <input
+                    name="receiver"
+                    required
+                    maxLength={200}
+                    aria-describedby="issue-receiver-help"
+                  />
+                  <span id="issue-receiver-help" className="ops-muted">
+                    Enter the authorized clinic staff member’s name. Do not
+                    enter patient information.
+                  </span>
+                </label>
+              )}
+              {expired &&
+                (canOverrideExpiry ? (
+                  <label className="ops-field">
+                    Reason for issuing expired stock
+                    <textarea
+                      name="reason"
+                      required
+                      maxLength={500}
+                      aria-describedby="issue-expiry-help"
+                    />
+                    <span id="issue-expiry-help" className="ops-muted">
+                      This batch has expired. The reason will be recorded with
+                      the issue.
+                    </span>
+                  </label>
+                ) : (
+                  <p className="issue-error" role="status">
+                    Only managers and administrators can issue expired stock.
+                  </p>
+                ))}
+              <button
+                className="ops-primary"
+                disabled={expired && !canOverrideExpiry}
+              >
+                Review issue
+              </button>
+            </fieldset>
+          </form>
+        </>
+      )}
+      {review && (
+        <section className="issue-review" aria-label="Review issue">
+          <h3>Review issue</h3>
+          <p>Destination: {review.destination}</p>
+          {review.reference && <p>Reference: {review.reference}</p>}
+          {review.line.authorized_receiver && (
+            <p>Authorized receiver: {review.line.authorized_receiver}</p>
+          )}
+          {review.line.expired_override_reason && (
+            <p>Expired batch override: {review.line.expired_override_reason}</p>
+          )}
+          <div className="ops-table">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Batch</th>
+                  <th scope="col">Expiry</th>
+                  <th scope="col">Available</th>
+                  <th scope="col">Quantity to issue</th>
+                </tr>
+              </thead>
+              <tbody>
+                {review.allocations.map((batch) => (
+                  <tr key={batch.batch_id}>
+                    <td>{batch.batch_number}</td>
+                    <td>{batch.expiry_date ?? "No expiry"}</td>
+                    <td>{batch.available}</td>
+                    <td>{batch.take}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="issue-actions">
+            <button disabled={busy} onClick={() => setReview(undefined)}>
+              Back to issue
+            </button>
+            <button disabled={busy} className="ops-primary" onClick={confirm}>
+              {busy ? "Saving issue…" : "Confirm issue"}
+            </button>
+          </div>
+        </section>
+      )}
+    </section>
+  );
+}

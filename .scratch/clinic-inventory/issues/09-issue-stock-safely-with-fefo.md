@@ -4,13 +4,25 @@
 
 **Blocked by:** 05: Receive stock into the immutable ledger; 06: Show stock, alerts, and the operational dashboard.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] FEFO suggests the earliest eligible stock and can atomically split one requested item across multiple batches.
-- [ ] Insufficient stock reports available and requested quantities without writing any transaction.
-- [ ] Concurrent attempts to consume the last stock result in exactly one success.
-- [ ] Controlled items require an authorized clinic staff receiver; helper text warns against patient identifiers.
-- [ ] STAFF cannot issue expired stock, while MANAGER or ADMIN can use a mandatory auditable expired-batch override reason.
-- [ ] Destination and reference fields display patient-information guardrails.
-- [ ] AC-ISS-01 through AC-ISS-05 pass.
+- [x] FEFO suggests the earliest eligible stock and can atomically split one requested item across multiple batches.
+- [x] Insufficient stock reports available and requested quantities without writing any transaction.
+- [x] Concurrent attempts to consume the last stock result in exactly one success.
+- [x] Controlled items require an authorized clinic staff receiver; helper text warns against patient identifiers.
+- [x] STAFF cannot issue expired stock, while MANAGER or ADMIN can use a mandatory auditable expired-batch override reason.
+- [x] Destination and reference fields display patient-information guardrails.
+- [x] AC-ISS-01 through AC-ISS-05 pass.
 
+
+## Answer
+
+Staff can issue one item from the dashboard, navigation, or item detail.
+The form shows the FEFO suggestion and the exact transactions before
+confirmation. The API verifies the reviewed split under lock, records
+manual choices and expired-stock overrides, and rejects shortages without
+changing stock.
+
+Vitest covers FEFO ordering and allocation. PostgreSQL-backed HTTP tests
+cover AC-ISS-01 through AC-ISS-05, stale splits, and expiry audit records.
+Chromium covers exact lookup, preview, and confirmation.

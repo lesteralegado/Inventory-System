@@ -173,10 +173,12 @@ export function Dashboard({
   openAlerts,
   openItem,
   openReceive,
+  openIssue,
 }: {
   openAlerts: (type: AlertType | "") => void;
   openItem: OpenItem;
   openReceive?: () => void;
+  openIssue?: () => void;
 }) {
   const result = useData("/dashboard", api<DashboardData>);
   const data = result.data;
@@ -184,10 +186,17 @@ export function Dashboard({
     <section className="ops-view">
       <div className="ops-heading">
         <h2>Dashboard</h2>
-        {openReceive && (
-          <button className="ops-primary" onClick={openReceive}>
-            Receive stock
-          </button>
+        {(openReceive || openIssue) && (
+          <div className="ops-heading">
+            {openReceive && (
+              <button onClick={openReceive}>Receive stock</button>
+            )}
+            {openIssue && (
+              <button className="ops-primary" onClick={openIssue}>
+                Issue stock
+              </button>
+            )}
+          </div>
         )}
       </div>
       {!data ? (
@@ -489,12 +498,14 @@ export function StockDetail({
   editable,
   onUpdated,
   onReceive,
+  onIssue,
 }: {
   id: string;
   close: () => void;
   editable: boolean;
   onUpdated: () => void;
   onReceive?: (item: ItemDetail) => void;
+  onIssue?: (item: ItemDetail) => void;
 }) {
   const result = useData("/items/" + encodeURIComponent(id), api<ItemDetail>);
   const region = useRef<HTMLElement>(null);
@@ -515,6 +526,7 @@ export function StockDetail({
           editable={editable}
           close={close}
           onReceive={onReceive}
+          onIssue={onIssue}
           refresh={() => {
             result.retry();
             onUpdated();
@@ -536,19 +548,28 @@ function StockItemPanel({
   close,
   refresh,
   onReceive,
+  onIssue,
 }: {
   item: ItemDetail;
   editable: boolean;
   close: () => void;
   refresh: () => void;
   onReceive?: (item: ItemDetail) => void;
+  onIssue?: (item: ItemDetail) => void;
 }) {
   const refs = useData(editable ? "catalog" : null, loadEditReferences);
   return (
     <>
-      {item.is_active && onReceive && (
-        <div>
-          <button onClick={() => onReceive(item)}>Receive this item</button>
+      {item.is_active && (onReceive || onIssue) && (
+        <div className="ops-pagination">
+          {onReceive && (
+            <button onClick={() => onReceive(item)}>Receive this item</button>
+          )}
+          {onIssue && (
+            <button className="ops-primary" onClick={() => onIssue(item)}>
+              Issue this item
+            </button>
+          )}
         </div>
       )}
       {editable && !refs.data && (

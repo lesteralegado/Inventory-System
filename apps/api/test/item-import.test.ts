@@ -42,7 +42,7 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
       );
     }
     await database.query(
-      "INSERT INTO users (full_name,email,password_hash,role,privacy_acknowledged_at) VALUES ('Import manager','import@example.test',$1,'MANAGER',now()), ('Clinic viewer','import-viewer@example.test',$1,'VIEWER',now())",
+      "INSERT INTO users (full_name,email,password_hash,role,privacy_acknowledged_at) VALUES ('Import manager','import@example.test',$1,'MANAGER',now()), ('Clinic viewer','import-viewer@example.test',$1,'VIEWER',now()), ('Clinic staff','issue-staff@example.test',$1,'STAFF',now())",
       [await hash(password)],
     );
   });
@@ -326,5 +326,201 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
       ),
     );
     expect(receipts.map(({ body }) => body.lines.length)).toEqual([50, 1]);
+  });
+  it("issues an atomic FEFO split and serializes competing issues", async () => {
+    const agent = request.agent(app);
+    const login = await agent
+      .post("/api/v1/auth/login")
+      .send({ email: "import@example.test", password })
+      .expect(200);
+    const csrf = (login.headers["set-cookie"] as unknown as string[])
+      .find((cookie) => cookie.startsWith("csrf="))!
+      .split(";")[0]!
+      .slice(5);
+    const {
+      rows: [item],
+    } = await database.query(
+      "INSERT INTO items (sku,name,category_id,unit,is_controlled) SELECT 'ISS-01','Controlled fixture',id,'piece',true FROM categories WHERE name='Medicines' RETURNING id",
+    );
+    const itemId: string = item!.id;
+    await agent
+      .post("/api/v1/receipts")
+      .set("X-CSRF-Token", csrf)
+      .send({
+        lines: [
+          {
+            item_id: itemId,
+            batch_number: "JUL",
+            expiry_date: "2099-07-01",
+            quantity: 15,
+            unit_cost_centavos: 200,
+          },
+          {
+            item_id: itemId,
+            batch_number: "MAR",
+            expiry_date: "2099-03-01",
+            quantity: 20,
+            unit_cost_centavos: 175,
+          },
+        ],
+      })
+      .expect(201);
+    const suggestion = await agent
+      .get("/api/v1/items/" + itemId + "/issue-suggestion?quantity=30")
+      .expect(200);
+    expect(
+      suggestion.body.map(
+        ({ batch_number, take }: { batch_number: string; take: number }) => [
+          batch_number,
+          take,
+        ],
+      ),
+    ).toEqual([
+      ["MAR", 20],
+      ["JUL", 10],
+    ]);
+    const issue = (
+      quantity: number,
+      receiver?: string,
+      expected?: { batch_id: string; take: number }[],
+    ) =>
+      agent
+        .post("/api/v1/issues")
+        .set("X-CSRF-Token", csrf)
+        .send({
+          destination: "Treatment room",
+          expected_allocation: expected,
+          lines: [{ item_id: itemId, quantity, authorized_receiver: receiver }],
+        });
+    const stale = await agent
+      .post("/api/v1/issues")
+      .set("X-CSRF-Token", csrf)
+      .send({
+        destination: "Treatment room",
+        lines: [
+          {
+            item_id: itemId,
+            quantity: 30,
+            authorized_receiver: "Clinic nurse",
+          },
+        ],
+        expected_allocation: suggestion.body
+          .map(({ batch_id, take }: { batch_id: string; take: number }) => ({
+            batch_id,
+            take,
+          }))
+          .reverse(),
+      })
+      .expect(409);
+    expect(stale.body.error.code).toBe("CONFLICT");
+    await issue(30).expect(400);
+    const shortage = await issue(36, "Clinic nurse").expect(409);
+    expect(shortage.body.error).toMatchObject({
+      code: "INSUFFICIENT_STOCK",
+      details: { available: 35, requested: 36 },
+    });
+    await issue(30, "Clinic nurse").expect(400);
+    const reviewed = suggestion.body.map(
+      ({ batch_id, take }: { batch_id: string; take: number }) => ({
+        batch_id,
+        take,
+      }),
+    );
+    const issued = await issue(30, "Clinic nurse", reviewed).expect(201);
+    expect(
+      issued.body.map(({ qty_change }: { qty_change: number }) => qty_change),
+    ).toEqual([-20, -10]);
+    const attempts = await Promise.all([
+      issue(5, "Clinic nurse"),
+      issue(5, "Clinic nurse"),
+    ]);
+    expect(attempts.map(({ status }) => status).sort()).toEqual([201, 409]);
+    expect(attempts.find(({ status }) => status === 409)?.body.error.code).toBe(
+      "INSUFFICIENT_STOCK",
+    );
+    const stock = await agent.get("/api/v1/items/" + itemId).expect(200);
+    expect(stock.body.on_hand).toBe(0);
+  });
+  it("blocks staff from expired stock and stores a manager override reason", async () => {
+    const manager = request.agent(app);
+    const staff = request.agent(app);
+    const login = async (agent: typeof manager, email: string) => {
+      const response = await agent
+        .post("/api/v1/auth/login")
+        .send({ email, password })
+        .expect(200);
+      return (response.headers["set-cookie"] as unknown as string[])
+        .find((cookie) => cookie.startsWith("csrf="))!
+        .split(";")[0]!
+        .slice(5);
+    };
+    const managerCsrf = await login(manager, "import@example.test");
+    const staffCsrf = await login(staff, "issue-staff@example.test");
+    const {
+      rows: [item],
+    } = await database.query(
+      "INSERT INTO items (sku,name,category_id,unit) SELECT 'ISS-EXP','Expired fixture',id,'piece' FROM categories WHERE name='Medicines' RETURNING id",
+    );
+    const upload = await manager
+      .post("/api/v1/import/opening-stock/preview")
+      .set("X-CSRF-Token", managerCsrf)
+      .attach(
+        "file",
+        Buffer.from(
+          "sku,batch_number,expiry_date,quantity,unit_cost_centavos\nISS-EXP,OLD,2020-01-01,3,200",
+        ),
+        "opening.csv",
+      )
+      .expect(200);
+    await manager
+      .post("/api/v1/import/opening-stock/" + upload.body.import_id + "/commit")
+      .set("X-CSRF-Token", managerCsrf)
+      .send({ exclude_invalid: false })
+      .expect(200);
+    const itemId: string = item!.id;
+    const batches = await manager
+      .get("/api/v1/items/" + itemId + "/batches")
+      .expect(200);
+    const issue = (agent: typeof manager, csrf: string, reason?: string) =>
+      agent
+        .post("/api/v1/issues")
+        .set("X-CSRF-Token", csrf)
+        .send({
+          destination: "Laboratory",
+          lines: [
+            {
+              item_id: itemId,
+              batch_id: batches.body[0].id,
+              quantity: 1,
+              expired_override_reason: reason,
+            },
+          ],
+        });
+    const denied = await issue(
+      staff,
+      staffCsrf,
+      "Training demonstration",
+    ).expect(409);
+    expect(denied.body.error.code).toBe("EXPIRED_BATCH");
+    const noReason = await issue(manager, managerCsrf, " ").expect(409);
+    expect(noReason.body.error.code).toBe("EXPIRED_BATCH");
+    const approved = await issue(
+      manager,
+      managerCsrf,
+      "Training demonstration",
+    ).expect(201);
+    expect(approved.body).toEqual([
+      expect.objectContaining({
+        qty_change: -1,
+        reason: "Training demonstration",
+        destination: "Laboratory",
+        unit_cost_centavos: 200,
+      }),
+    ]);
+    const audit = await database.query(
+      "SELECT action FROM audit_log WHERE entity_id=$1",
+      [approved.body[0].id],
+    );
+    expect(audit.rows).toEqual([{ action: "ISSUE_OVERRIDE" }]);
   });
 });

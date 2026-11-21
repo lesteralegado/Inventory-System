@@ -124,6 +124,11 @@ Receipts accept 1 to 50 lines. The date defaults to today in Asia/Manila. An exp
 | GET | /items/:id/issue-suggestion | any | Query: `quantity`. Returns FEFO allocation: `[{ batch_id, batch_number, expiry_date, available, take }]`. |
 | POST | /issues | ADMIN, MANAGER, STAFF | Body: `{ reference?, destination, lines: [{ item_id, quantity, batch_id?, authorized_receiver?, expired_override_reason? }] }`. The pilot accepts exactly one item line; if `batch_id` is omitted, FEFO allocation may split that item across batches. `expired_override_reason` is accepted only from MANAGER or ADMIN and is required for an expired batch. Returns created transactions. |
 
+FEFO excludes expired stock from automatic suggestions. To issue expired stock, a manager or administrator must explicitly select the batch and give a reason. Manual batch selection is audited. Issue responses include one transaction per batch.
+
+Clients must submit `expected_allocation: [{ batch_id, take }]` for multi-batch issues and may provide it for single-batch issues. Use the batch IDs and quantities from the reviewed suggestion. If that allocation changes before the write, the API returns `CONFLICT`. A shortage returns `INSUFFICIENT_STOCK` with `{ available, requested }` in `details` and saves no transactions.
+
+
 ## 10. Returns
 
 | Method | Path | Role | Description |

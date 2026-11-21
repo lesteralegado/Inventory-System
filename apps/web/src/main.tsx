@@ -14,6 +14,7 @@ import { api } from "./forms.js";
 import "./operations.css";
 
 const ItemImport = lazy(() => import("./item-import.js"));
+const IssueStock = lazy(() => import("./issue.js"));
 const Receiving = lazy(() => import("./receiving.js"));
 const Alerts = lazy(() =>
   import("./operations.js").then(({ Alerts }) => ({ default: Alerts })),
@@ -40,6 +41,7 @@ type View =
   | "alerts"
   | "catalog"
   | "receive"
+  | "issue"
   | "settings"
   | "import"
   | "account";
@@ -53,6 +55,11 @@ function Inventory() {
   const [alertType, setAlertType] = useState<AlertFilter>("");
   const [itemId, setItemId] = useState<string>();
   const [stockRevision, setStockRevision] = useState(0);
+  const [recentIssueDestinations, setRecentIssueDestinations] = useState<
+    string[]
+  >([]);
+  const [issueItem, setIssueItem] =
+    useState<ComponentProps<typeof IssueStock>["initialItem"]>();
   const [receiveChoice, setReceiveChoice] =
     useState<ComponentProps<typeof Receiving>["initialChoice"]>();
   const itemTrigger = useRef<HTMLElement | null>(null);
@@ -80,6 +87,7 @@ function Inventory() {
     if (next !== "receive" && receiptId) showReceipt(null);
     if (next === "alerts") setAlertType("");
     setReceiveChoice(undefined);
+    setIssueItem(undefined);
     setItemId(undefined);
     setView(next);
   }
@@ -163,6 +171,7 @@ function Inventory() {
         throw new Error("Logout failed");
       setUser(null);
       setClinicName("");
+      setRecentIssueDestinations([]);
       navigate("dashboard");
       showReceipt(null);
       setError("");
@@ -203,7 +212,10 @@ function Inventory() {
                       ["stock", "Stock"],
                       ["alerts", "Alerts"],
                       ...(user.permissions.includes("move")
-                        ? [["receive", "Receive"]]
+                        ? [
+                            ["receive", "Receive"],
+                            ["issue", "Issue"],
+                          ]
                         : []),
                       ["catalog", "Catalog"],
                       ...(user.permissions.includes("import")
@@ -233,6 +245,14 @@ function Inventory() {
                         onUpdated={() =>
                           setStockRevision((revision) => revision + 1)
                         }
+                        onIssue={
+                          user.permissions.includes("move")
+                            ? (item) => {
+                                navigate("issue");
+                                setIssueItem(item);
+                              }
+                            : undefined
+                        }
                         onReceive={
                           user.permissions.includes("move")
                             ? (item) => {
@@ -261,6 +281,23 @@ function Inventory() {
                             initialChoice={receiveChoice}
                           />
                         </Suspense>
+                      ) : view === "issue" &&
+                        user.permissions.includes("move") ? (
+                        <IssueStock
+                          initialItem={issueItem}
+                          destinations={recentIssueDestinations}
+                          onDestination={(value) =>
+                            setRecentIssueDestinations((recent) =>
+                              [
+                                value,
+                                ...recent.filter((entry) => entry !== value),
+                              ].slice(0, 5),
+                            )
+                          }
+                          canOverrideExpiry={user.permissions.includes(
+                            "adjust",
+                          )}
+                        />
                       ) : view === "catalog" ? (
                         <Catalog
                           editable={user.permissions.includes("catalog")}
@@ -279,6 +316,11 @@ function Inventory() {
                       ) : (
                         <Dashboard
                           openItem={openItem}
+                          openIssue={
+                            user.permissions.includes("move")
+                              ? () => navigate("issue")
+                              : undefined
+                          }
                           openReceive={
                             user.permissions.includes("move")
                               ? () => navigate("receive")
