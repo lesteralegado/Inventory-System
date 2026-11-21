@@ -17,14 +17,16 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
     connectionString: databaseUrl,
     options: "-c search_path=" + schema + " -c role=inventory_app",
   });
-  const app = createApp({
-    checkDatabase: async () => true,
-    auth: {
-      database: applicationDatabase,
-      secret: randomUUID(),
-      secure: false,
-    },
-  });
+  const testApp = () =>
+    createApp({
+      checkDatabase: async () => true,
+      auth: {
+        database: applicationDatabase,
+        secret: randomUUID(),
+        secure: false,
+      },
+    });
+  const app = testApp();
   const password = "fixture-password-only";
   beforeAll(async () => {
     await database.query(`CREATE SCHEMA "${schema}"`);
@@ -784,5 +786,202 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
     await reverse(reversal.body.id)
       .expect(201)
       .expect(({ body }) => expect(body.qty_change).toBe(10));
+  });
+  it("values historical stock at its moving cost and audits Excel exports", async () => {
+    const reportApp = testApp();
+    const agent = request.agent(reportApp);
+    const login = await agent
+      .post("/api/v1/auth/login")
+      .send({ email: "import@example.test", password })
+      .expect(200);
+    const csrf = (login.headers["set-cookie"] as unknown as string[])
+      .find((cookie) => cookie.startsWith("csrf="))!
+      .split(";")[0]!
+      .slice(5);
+    const {
+      rows: [item],
+    } = await database.query(
+      "INSERT INTO items (sku,name,category_id,unit) SELECT 'REPORT-01','Gamot ni Peña',id,'piece' FROM categories WHERE name='Medicines' RETURNING id,category_id",
+    );
+    for (const [received_on, unit_cost_centavos] of [
+      ["2025-01-01", 100],
+      ["2025-01-03", 300],
+    ]) {
+      await agent
+        .post("/api/v1/receipts")
+        .set("X-CSRF-Token", csrf)
+        .send({
+          received_on,
+          lines: [
+            {
+              item_id: item!.id,
+              batch_number: "REPORT",
+              expiry_date: "2099-01-01",
+              quantity: 10,
+              unit_cost_centavos,
+            },
+          ],
+        })
+        .expect(201);
+    }
+    const path = "/api/v1/reports/valuation";
+    const filters = { as_of: "2025-01-02", category_id: item!.category_id };
+    const early = await agent.get(path).query(filters).expect(200);
+    expect(early.body.data).toContainEqual(
+      expect.objectContaining({
+        sku: "REPORT-01",
+        on_hand: "10",
+        value_centavos: "1000",
+      }),
+    );
+    const later = await agent
+      .get(path)
+      .query({ ...filters, as_of: "2025-01-03" })
+      .expect(200);
+    expect(later.body.data).toContainEqual(
+      expect.objectContaining({
+        sku: "REPORT-01",
+        on_hand: "20",
+        value_centavos: "4000",
+      }),
+    );
+    await agent
+      .post("/api/v1/issues")
+      .set("X-CSRF-Token", csrf)
+      .send({
+        destination: "Laboratory",
+        lines: [{ item_id: item!.id, quantity: 4 }],
+      })
+      .expect(201);
+    await agent
+      .get("/api/v1/reports/usage")
+      .query({ from: "2025-01-01", to: "2099-01-01", group_by: "destination" })
+      .expect(200)
+      .expect(({ body }) =>
+        expect(body.data).toContainEqual(
+          expect.objectContaining({
+            sku: "REPORT-01",
+            destination: "Laboratory",
+            quantity_issued: "4",
+          }),
+        ),
+      );
+    await agent
+      .post("/api/v1/receipts")
+      .set("X-CSRF-Token", csrf)
+      .send({
+        received_on: "2025-01-02",
+        lines: [
+          {
+            item_id: item!.id,
+            batch_number: "REPORT",
+            expiry_date: "2099-01-01",
+            quantity: 10,
+            unit_cost_centavos: 330,
+          },
+        ],
+      })
+      .expect(201);
+    const latest = await agent
+      .get(path)
+      .query({ ...filters, as_of: "2099-01-01", format: "json" })
+      .expect(200);
+    expect(latest.body.data).toContainEqual(
+      expect.objectContaining({
+        sku: "REPORT-01",
+        on_hand: "26",
+        value_centavos: "6500",
+      }),
+    );
+    await agent
+      .get("/api/v1/reports/expiry")
+      .query({ within_days: "" })
+      .expect(400);
+    await agent
+      .get("/api/v1/reports/expiry")
+      .query({ within_days: "36500" })
+      .expect(200)
+      .expect(({ body }) =>
+        expect(body.data).toContainEqual(
+          expect.objectContaining({
+            sku: "REPORT-01",
+            on_hand: "26",
+            value_centavos: "6500",
+          }),
+        ),
+      );
+    const batch = await database.query(
+      "SELECT id FROM batches WHERE item_id=$1 AND batch_number='REPORT'",
+      [item!.id],
+    );
+    await agent
+      .post("/api/v1/adjustments")
+      .set("X-CSRF-Token", csrf)
+      .send({
+        batch_id: batch.rows[0]!.id,
+        qty_change: 1,
+        reason: "count correction",
+      })
+      .expect(201);
+    const adjustments = await agent
+      .get("/api/v1/reports/adjustments")
+      .query({ from: "2025-01-01", to: "2099-01-01", format: "csv" })
+      .expect(200);
+    expect(adjustments.text).toContain('"reason_total"');
+    await agent.head("/api/v1/export/stock.csv").expect(200);
+    for (const endpoint of [
+      "items",
+      "stock",
+      "transactions",
+      "reports/valuation",
+    ]) {
+      const response = await agent
+        .get(
+          endpoint === "reports/valuation"
+            ? path
+            : "/api/v1/export/" + endpoint + ".csv",
+        )
+        .query(
+          endpoint === "reports/valuation" ? { ...filters, format: "csv" } : {},
+        )
+        .expect(200);
+      expect(response.text.startsWith("\uFEFF")).toBe(true);
+      expect(response.text).toContain("REPORT-01");
+      if (endpoint === "items") {
+        expect(response.text.split("\r\n")[0]).toBe(
+          "\uFEFFsku,barcode,name,generic_name,category,unit,reorder_level,storage_location,has_expiry,is_controlled,notes",
+        );
+        expect(response.text).toContain("Gamot ni Peña");
+      }
+      if (endpoint === "reports/valuation") {
+        expect(response.text).toContain('"category_total"');
+        expect(response.text).toContain('"grand_total"');
+      }
+    }
+    const staff = request.agent(reportApp);
+    await staff
+      .post("/api/v1/auth/login")
+      .send({ email: "issue-staff@example.test", password })
+      .expect(200);
+    await staff
+      .get(path)
+      .query({ ...filters, format: "csv" })
+      .expect(403);
+    await staff.get("/api/v1/export/stock.csv").expect(403);
+    await staff.get("/api/v1/EXPORT/STOCK.csv/").expect(403);
+    await staff
+      .get("/api/v1/reports/adjustments")
+      .query({ from: "2025-01-01", to: "2099-01-01" })
+      .expect(403);
+    const audit = await database.query(
+      "SELECT entity_id FROM audit_log WHERE action='EXPORT' ORDER BY id DESC LIMIT 5",
+    );
+    expect(audit.rows.map(({ entity_id }) => entity_id)).toEqual([
+      "valuation",
+      "transactions",
+      "stock",
+      "items",
+      "adjustments",
+    ]);
   });
 });

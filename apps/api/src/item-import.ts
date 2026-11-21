@@ -1,4 +1,4 @@
-﻿import type { Pool } from "pg";
+import type { Pool } from "pg";
 import { z } from "zod";
 import { item } from "./catalog-routes.js";
 import {
@@ -8,7 +8,7 @@ import {
   type parseCsv,
 } from "./csv-import.js";
 
-const columns = [
+export const itemCsvColumns = [
   "sku",
   "barcode",
   "name",
@@ -64,14 +64,17 @@ async function validateRows(
     const addError = (field: string, message: string) =>
       errors.push({ row, field, message });
     if (
-      values.length !== columns.length ||
+      values.length !== itemCsvColumns.length ||
       values.some((value) => value.includes("\0"))
     ) {
       addError("row", "Use the template columns and remove invalid characters");
       continue;
     }
     const { category, storage_location, ...raw } = Object.fromEntries(
-      columns.map((column, index) => [column, values[index]?.trim() ?? ""]),
+      itemCsvColumns.map((column, index) => [
+        column,
+        values[index]?.trim() ?? "",
+      ]),
     );
     const previousErrorCount = errors.length;
     const parsed = csvItem.safeParse(raw);
@@ -177,7 +180,7 @@ async function writeImport(
 export function createItemImportRoutes(database: Pool) {
   return createCsvImportRoutes<Item>({
     path: "/import/items",
-    columns,
+    columns: itemCsvColumns,
     filename: "items-template.csv",
     validate: (records) => validateRows(database, records),
     describe: ({ sku, name }) => ({ sku, name }),

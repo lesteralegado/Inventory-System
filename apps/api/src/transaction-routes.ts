@@ -1,4 +1,5 @@
-﻿import { Router, type Response } from "express";
+import { auditExport } from "./csv-export.js";
+import { Router, type Response } from "express";
 import type { Pool } from "pg";
 import { z } from "zod";
 import { MovementError } from "./stock-movements.js";
@@ -65,10 +66,10 @@ export function createTransactionRoutes(database: Pool) {
   router.get("/export/transactions.csv", async (req, res) => {
     requirePermission(res, "export");
     const filters = parse(historyQuery, req.query);
-    res
-      .attachment("transactions.csv")
-      .type("text/csv")
-      .send(await transactions.csv(filters));
+    const csv = await transactions.csv(filters);
+    if (req.method !== "HEAD")
+      await auditExport(database, "transactions", res.locals.user.id, req.ip);
+    res.attachment("transactions.csv").type("text/csv").send(csv);
   });
   router.use(
     (

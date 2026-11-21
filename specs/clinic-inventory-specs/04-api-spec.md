@@ -170,15 +170,16 @@ No POST, PATCH, or DELETE on this resource except the reversal endpoint above.
 
 ## 14. Reports
 
-All reports support `format=json` (default) or `format=csv`.
+All reports support `format=json` (default) or `format=csv`. CSV requires export permission. Date filters use inclusive calendar days in Asia/Manila. Valuation CSV includes category and grand totals. Adjustment CSV includes totals by reason. CSV summary rows are labeled in `row_type`.
 
 | Method | Path | Role | Description |
 |--------|------|------|-------------|
+| GET | /reports/categories | any | Category choices for valuation filters |
 | GET | /reports/valuation | any | Query: `as_of` (date), `category_id?` |
 | GET | /reports/usage | any | Query: `from`, `to`, `group_by` (item, destination) |
 | GET | /reports/expiry | any | Query: `within_days` |
 | GET | /reports/adjustments | ADMIN, MANAGER, VIEWER | Query: `from`, `to` |
-| GET | /reports/reorder | any | Returns suggested order quantities |
+| GET | /reports/reorder | any | Returns suggested order quantities (post-pilot) |
 
 ## 15. Import and export
 
@@ -191,6 +192,7 @@ All reports support `format=json` (default) or `format=csv`.
 | POST | /import/opening-stock/preview | ADMIN, MANAGER | Same pattern for opening stock |
 | POST | /import/opening-stock/:import_id/commit | ADMIN, MANAGER | |
 | GET | /export/items.csv | any with export permission | |
+| GET | /export/stock.csv | any with export permission | Current stock for all active items |
 | GET | /export/transactions.csv | any with export permission | Same filters as /transactions. Exports all matching rows with a UTF-8 BOM. |
 
 Item CSVs use the header returned by the template. The `category` column uses the existing category name and `storage_location` uses the existing location code. Leave barcode, generic name, storage location, and notes empty when they do not apply. Enter the reorder level as a nonnegative integer and the two flags as `true` or `false`.

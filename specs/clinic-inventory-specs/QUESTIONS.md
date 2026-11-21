@@ -63,6 +63,13 @@
 - Option chosen (temporary): Add Transactions to the existing inventory navigation. Show reversal details in the transaction view and append reversal events to the audit log.
 - Owner to confirm: Project maintainer.
 
+## 2026-11-21: Report valuation cutoff and deferred reorder suggestions
+
+- Spec reference: FR-RCV-005, FR-REP-001, FR-REP-005, and AC-REP-01.
+- Question: How should valuation reconcile receipts posted out of effective-date order, and which ticket owns reorder suggestions?
+- Option chosen (temporary): Use the Manila calendar cutoff. When all batch movements fall within the cutoff, use the batch's posted moving average. Otherwise, replay eligible movements by effective date, then creation time, receipt line, and transaction ID. When an eligible receipt follows a historical stock deficit, use its unit cost for the remaining units. Use current catalog categories. Deliver reorder suggestions in post-pilot ticket 05.
+- Owner to confirm: Project maintainer.
+
 Agents log unresolved ambiguities here. Format:
 
 ## YYYY-MM-DD: short title

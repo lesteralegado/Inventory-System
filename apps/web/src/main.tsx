@@ -13,6 +13,7 @@ import { Catalog } from "./catalog.js";
 import { api } from "./forms.js";
 import "./operations.css";
 
+const Reports = lazy(() => import("./reports.js"));
 const Transactions = lazy(() => import("./transactions.js"));
 const Approvals = lazy(() =>
   import("./stock-movements.js").then(({ Approvals }) => ({
@@ -50,6 +51,7 @@ type View =
   | "issue"
   | "settings"
   | "import"
+  | "reports"
   | "transactions"
   | "approvals"
   | "account";
@@ -221,6 +223,7 @@ function Inventory() {
                       ["dashboard", "Dashboard"],
                       ["stock", "Stock"],
                       ["transactions", "Transactions"],
+                      ["reports", "Reports"],
                       ["alerts", "Alerts"],
                       ...(user.permissions.includes("move")
                         ? [
@@ -320,6 +323,10 @@ function Inventory() {
                       ) : view === "import" &&
                         user.permissions.includes("import") ? (
                         <ItemImport />
+                      ) : view === "reports" ? (
+                        <Reports
+                          canExport={user.permissions.includes("export")}
+                        />
                       ) : view === "transactions" ? (
                         <Transactions
                           canReverse={user.permissions.includes("adjust")}

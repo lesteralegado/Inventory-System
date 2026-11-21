@@ -1,4 +1,5 @@
-﻿import type { Pool } from "pg";
+import { encodeCsv } from "./csv-export.js";
+import type { Pool } from "pg";
 import {
   checkBalance,
   lockBatch,
@@ -85,14 +86,6 @@ const csvColumns = [
   "related_txn_id",
   "reversal_id",
 ] as const;
-function csvCell(value: unknown) {
-  if (value == null) return "";
-  if (typeof value === "number") return String(value);
-  const text = value instanceof Date ? value.toISOString() : String(value);
-  const safe = /^[\t\r\n]|^\s*[=+@-]/.test(text) ? "'" + text : text;
-  return '"' + safe.replaceAll('"', '""') + '"';
-}
-
 export function createTransactions(database: Pool) {
   return {
     async list(filters: Filters, page: number, pageSize: number) {
@@ -159,21 +152,15 @@ export function createTransactions(database: Pool) {
         `SELECT ${fields} ${joins} ${where} ${sort}`,
         args,
       );
-      return (
-        "\uFEFF" +
-        [
-          csvColumns.join(","),
-          ...rows.map((row) =>
-            csvColumns
-              .map((key) =>
-                key === "unit_cost_centavos"
-                  ? row.unit_cost_centavos_exact
-                  : csvCell(row[key]),
-              )
-              .join(","),
+      return encodeCsv(
+        csvColumns,
+        rows.map((row) =>
+          csvColumns.map((column) =>
+            column === "unit_cost_centavos"
+              ? BigInt(row.unit_cost_centavos_exact)
+              : row[column],
           ),
-        ].join("\r\n") +
-        "\r\n"
+        ),
       );
     },
     async reverse(id: string, reason: string, actorId: string, ip?: string) {
