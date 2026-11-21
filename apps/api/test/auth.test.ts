@@ -447,7 +447,18 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
         .post("/api/v1/auth/change-password")
         .set("X-CSRF-Token", csrf(temporary))
         .send({ current_password: current, new_password: replacement });
-    expect((await changePassword("wrong")).status).toBe(403);
+    const incorrect = await changePassword("wrong");
+    expect(incorrect.status).toBe(403);
+    expect(incorrect.body.error.message).toBe("Current password is incorrect.");
+    const reused = await employee
+      .post("/api/v1/auth/change-password")
+      .set("X-CSRF-Token", csrf(temporary))
+      .send({ current_password: password, new_password: password });
+    expect(reused.status).toBe(400);
+    expect(reused.body.error.details).toContainEqual({
+      path: "new_password",
+      message: "Choose a password different from your current password.",
+    });
     expect((await changePassword(password)).status).toBe(204);
     expect((await employee.get("/api/v1/auth/me")).status).toBe(401);
     const active = await login(employee, "employee@example.test", replacement);

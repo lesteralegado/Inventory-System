@@ -351,7 +351,8 @@ export function Catalog({ editable }: { editable: boolean }) {
   );
 }
 
-const stockLabel = { OK: "In stock", LOW: "Low stock", OUT: "Out of stock" };
+const stockLabel = { OK: "OK", LOW: "Low stock", OUT: "Out of stock" };
+const clinicDay = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Manila" });
 
 function itemPayload(fields: FormData) {
   return {
@@ -587,6 +588,7 @@ export function ItemPanel({
   locations,
   refresh,
   close,
+  actions,
 }: {
   item: ItemDetail;
   editable: boolean;
@@ -594,15 +596,25 @@ export function ItemPanel({
   locations: Reference[];
   refresh: () => void;
   close: () => void;
+  actions?: import("react").ReactNode;
 }) {
   const [includeEmpty, setIncludeEmpty] = useState(false);
   const batches = item.batches.filter(
     (batch) => includeEmpty || batch.on_hand > 0,
   );
+  const today = clinicDay.format(new Date());
   return (
     <section>
-      <h3>{item.name}</h3>
-      <button onClick={close}>Close item</button>
+      <header className="item-detail-heading">
+        <div>
+          <h3>{item.name}</h3>
+          <p className="ops-muted">
+            {item.sku} · {item.on_hand} {item.unit} on hand
+          </p>
+        </div>
+        <button onClick={close}>Close item</button>
+      </header>
+      {actions}
       <dl>
         <dt>SKU</dt>
         <dd>{item.sku}</dd>
@@ -665,6 +677,16 @@ export function ItemPanel({
             <li key={batch.id}>
               {batch.batch_number} · {batch.on_hand} on hand
               {batch.expiry_date && ` · Expires ${batch.expiry_date}`}
+              {batch.on_hand > 0 &&
+                batch.expiry_date &&
+                batch.expiry_date < today && (
+                  <>
+                    {" "}
+                    <span className="ops-status" data-type="EXPIRED_WITH_STOCK">
+                      Expired with stock
+                    </span>
+                  </>
+                )}
               {" · "}Average unit cost{" "}
               {new Intl.NumberFormat("en-PH", {
                 style: "currency",

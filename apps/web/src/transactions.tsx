@@ -296,10 +296,27 @@ export default function Transactions({
             <tbody>
               {data.data.map((row) => (
                 <tr key={row.id}>
-                  <td>{dateTime.format(new Date(row.occurred_at))}</td>
-                  <td>{types[row.txn_type]}</td>
                   <td>
+                    <span
+                      className="transaction-mobile-label"
+                      aria-hidden="true"
+                    >
+                      Date and time
+                    </span>
+                    {dateTime.format(new Date(row.occurred_at))}
+                  </td>
+                  <td>
+                    <span
+                      className="transaction-mobile-label"
+                      aria-hidden="true"
+                    >
+                      Type
+                    </span>
+                    {types[row.txn_type]}
+                  </td>
+                  <td className="transaction-item">
                     <button
+                      className="ops-item"
                       aria-expanded={selected === row.id}
                       onClick={() => open(row.id)}
                     >
@@ -307,17 +324,47 @@ export default function Transactions({
                     </button>
                     <small>{row.sku}</small>
                   </td>
-                  <td>{row.batch_number}</td>
+                  <td>
+                    <span
+                      className="transaction-mobile-label"
+                      aria-hidden="true"
+                    >
+                      Batch
+                    </span>
+                    {row.batch_number}
+                  </td>
                   <td
                     className={
                       row.qty_change < 0 ? "transaction-out" : "transaction-in"
                     }
                   >
+                    <span
+                      className="transaction-mobile-label"
+                      aria-hidden="true"
+                    >
+                      Quantity
+                    </span>
                     {row.qty_change > 0 ? "+" : ""}
                     {row.qty_change}
                   </td>
-                  <td>{row.destination ?? row.reason ?? "—"}</td>
-                  <td>{row.performed_by_name}</td>
+                  <td>
+                    <span
+                      className="transaction-mobile-label"
+                      aria-hidden="true"
+                    >
+                      Destination or reason
+                    </span>
+                    {row.destination ?? row.reason ?? "—"}
+                  </td>
+                  <td>
+                    <span
+                      className="transaction-mobile-label"
+                      aria-hidden="true"
+                    >
+                      Performed by
+                    </span>
+                    {row.performed_by_name}
+                  </td>
                 </tr>
               ))}
             </tbody>

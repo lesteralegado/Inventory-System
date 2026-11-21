@@ -1,4 +1,4 @@
-﻿import { useEffect, useState, type FormEvent } from "react";
+﻿import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { ItemDetail } from "./catalog.js";
 import { api } from "./forms.js";
 import "./issue.css";
@@ -56,6 +56,10 @@ export default function IssueStock({
     batches: Allocation[];
   }>();
   const [review, setReview] = useState<Review>();
+  const reviewRegion = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (review) reviewRegion.current?.focus();
+  }, [review]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState<{
@@ -432,7 +436,12 @@ export default function IssueStock({
         </>
       )}
       {review && (
-        <section className="issue-review" aria-label="Review issue">
+        <section
+          className="issue-review"
+          aria-label="Review issue"
+          ref={reviewRegion}
+          tabIndex={-1}
+        >
           <h3>Review issue</h3>
           <p>Destination: {review.destination}</p>
           {review.reference && <p>Reference: {review.reference}</p>}

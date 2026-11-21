@@ -12,6 +12,7 @@ import { AccountSettings, FirstLogin, type ClinicUser } from "./accounts.js";
 import { Catalog } from "./catalog.js";
 import { api } from "./forms.js";
 import "./operations.css";
+import "./workspace.css";
 
 const Reports = lazy(() => import("./reports.js"));
 const Transactions = lazy(() => import("./transactions.js"));
@@ -60,6 +61,7 @@ type AlertFilter = Parameters<typeof Alerts>[0]["initialType"];
 function Inventory() {
   const [user, setUser] = useState<ClinicUser | null>(null);
   const [loading, setLoading] = useState(true);
+  const [signingIn, setSigningIn] = useState(false);
   const [error, setError] = useState("");
   const [clinicName, setClinicName] = useState("");
   const [alertType, setAlertType] = useState<AlertFilter>("");
@@ -77,6 +79,9 @@ function Inventory() {
   const [receiptId, setReceiptId] = useState(() =>
     new URLSearchParams(window.location.search).get("receipt"),
   );
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<View>(receiptId ? "receive" : "dashboard");
   const signedIn = Boolean(
     user && !user.must_change_password && user.privacy_acknowledged_at,
@@ -95,6 +100,7 @@ function Inventory() {
     };
   }, [signedIn]);
   function navigate(next: View) {
+    setMoreOpen(false);
     setApprovalId(undefined);
     if (next !== "receive" && receiptId) showReceipt(null);
     if (next === "alerts") setAlertType("");
@@ -141,7 +147,7 @@ function Inventory() {
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const credentials = new FormData(event.currentTarget);
-    setLoading(true);
+    setSigningIn(true);
     setError("");
     try {
       const response = await fetch("/api/v1/auth/login", {
@@ -156,7 +162,7 @@ function Inventory() {
         setError(
           response.status === 423
             ? "Account temporarily locked."
-            : "Unable to sign in.",
+            : "Unable to sign in. Check your email and password, then try again.",
         );
         return;
       }
@@ -164,7 +170,7 @@ function Inventory() {
     } catch {
       setError("Unable to connect to Clinic Inventory.");
     } finally {
-      setLoading(false);
+      setSigningIn(false);
     }
   }
 
@@ -193,8 +199,13 @@ function Inventory() {
   }
 
   return (
-    <div className={signedIn ? "inventory-app" : undefined}>
-      <header className={signedIn ? "inventory-header" : undefined}>
+    <div className={signedIn ? "inventory-app" : "inventory-auth"}>
+      {signedIn && (
+        <a className="inventory-skip" href="#inventory-content">
+          Skip to inventory content
+        </a>
+      )}
+      <header className={signedIn ? "inventory-header" : "auth-header"}>
         <h1>{signedIn && clinicName ? clinicName : "Clinic Inventory"}</h1>
         {signedIn && user && (
           <div className="inventory-account">
@@ -209,7 +220,7 @@ function Inventory() {
           </div>
         )}
       </header>
-      <main className={signedIn ? "inventory-main" : undefined}>
+      <main className={signedIn ? "inventory-main" : "auth-panel"}>
         {error && <p role="alert">{error}</p>}
         {user ? (
           <>
@@ -217,42 +228,91 @@ function Inventory() {
               <FirstLogin user={user} onChange={setUser} />
             ) : (
               <>
-                <nav aria-label="Inventory" className="inventory-nav">
-                  {(
-                    [
-                      ["dashboard", "Dashboard"],
-                      ["stock", "Stock"],
-                      ["transactions", "Transactions"],
-                      ["reports", "Reports"],
-                      ["alerts", "Alerts"],
-                      ...(user.permissions.includes("move")
-                        ? [
-                            ["receive", "Receive"],
-                            ["issue", "Issue"],
-                          ]
-                        : []),
-                      ["catalog", "Catalog"],
-                      ...(user.permissions.includes("adjust")
-                        ? [["approvals", "Approvals"]]
-                        : []),
-                      ...(user.permissions.includes("import")
-                        ? [["import", "Import items"]]
-                        : []),
-                      ...(user.role === "ADMIN"
-                        ? [["settings", "Settings"]]
-                        : []),
-                    ] as [View, string][]
-                  ).map(([key, label]) => (
+                <nav
+                  aria-label="Inventory"
+                  className="inventory-nav"
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape" && moreOpen) {
+                      setMoreOpen(false);
+                      moreButton.current?.focus();
+                    }
+                  }}
+                >
+                  <div className="inventory-nav-group">
+                    {(
+                      [
+                        ["dashboard", "Dashboard"],
+                        ["stock", "Stock"],
+                        ...(user.permissions.includes("move")
+                          ? [
+                              ["receive", "Receive"],
+                              ["issue", "Issue"],
+                            ]
+                          : []),
+                      ] as [View, string][]
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        aria-current={view === key ? "page" : undefined}
+                        onClick={() => {
+                          navigate(key);
+                          content.current?.focus();
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
                     <button
-                      key={key}
-                      aria-current={view === key ? "page" : undefined}
-                      onClick={() => navigate(key)}
+                      className="inventory-more"
+                      ref={moreButton}
+                      aria-expanded={moreOpen}
+                      aria-controls="inventory-secondary"
+                      onClick={() => setMoreOpen(!moreOpen)}
                     >
-                      {label}
+                      More
                     </button>
-                  ))}
+                  </div>
+                  <div
+                    className="inventory-nav-group inventory-secondary"
+                    id="inventory-secondary"
+                    data-open={moreOpen}
+                  >
+                    {(
+                      [
+                        ["alerts", "Alerts"],
+                        ["transactions", "Transactions"],
+                        ["reports", "Reports"],
+                        ["catalog", "Catalog"],
+                        ...(user.permissions.includes("adjust")
+                          ? [["approvals", "Approvals"]]
+                          : []),
+                        ...(user.permissions.includes("import")
+                          ? [["import", "Import items"]]
+                          : []),
+                        ...(user.role === "ADMIN"
+                          ? [["settings", "Settings"]]
+                          : []),
+                      ] as [View, string][]
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        aria-current={view === key ? "page" : undefined}
+                        onClick={() => {
+                          navigate(key);
+                          content.current?.focus();
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                 </nav>
-                <div className="inventory-content">
+                <div
+                  className="inventory-content"
+                  id="inventory-content"
+                  tabIndex={-1}
+                  ref={content}
+                >
                   <Suspense fallback={<p role="status">Loading inventory…</p>}>
                     {itemId ? (
                       <StockDetail
@@ -357,6 +417,7 @@ function Inventory() {
                         <AccountSettings user={user} onChange={setUser} />
                       ) : (
                         <Dashboard
+                          openTransactions={() => navigate("transactions")}
                           openItem={openItem}
                           openIssue={
                             user.permissions.includes("move")
@@ -384,7 +445,8 @@ function Inventory() {
             )}
           </>
         ) : (
-          <form onSubmit={signIn}>
+          <form className="sign-in-form" onSubmit={signIn}>
+            <h2>Sign in to inventory</h2>
             <label>
               Email{" "}
               <input
@@ -403,7 +465,13 @@ function Inventory() {
                 required
               />
             </label>
-            <button disabled={loading}>Sign in</button>
+            <button
+              className="workspace-primary"
+              disabled={loading || signingIn}
+              aria-busy={signingIn}
+            >
+              {signingIn ? "Signing in..." : "Sign in"}
+            </button>
           </form>
         )}
       </main>

@@ -169,6 +169,10 @@ function ReceiptForm({
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [supplierError, setSupplierError] = useState("");
   const [draft, setDraft] = useState<ReceiptDraft>();
+  const reviewRegion = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (draft) reviewRegion.current?.focus();
+  }, [draft]);
   const [errors, setErrors] = useState<ApiError["fields"]>([]);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -352,11 +356,16 @@ function ReceiptForm({
           >
             Add line
           </button>
-          <button>Review receipt</button>
+          <button className="workspace-primary">Review receipt</button>
         </div>
       </form>
       {draft && (
-        <section aria-label="Review receipt">
+        <section
+          className="receipt-review"
+          aria-label="Review receipt"
+          ref={reviewRegion}
+          tabIndex={-1}
+        >
           <h3>Review receipt</h3>
           <dl>
             <dt>Delivery reference</dt>
@@ -400,7 +409,11 @@ function ReceiptForm({
             <button disabled={busy} onClick={() => setDraft(undefined)}>
               Back to editing
             </button>
-            <button disabled={busy} onClick={() => void confirm()}>
+            <button
+              className="workspace-primary"
+              disabled={busy}
+              onClick={() => void confirm()}
+            >
               {busy ? "Saving receipt…" : "Confirm receipt"}
             </button>
           </div>

@@ -94,7 +94,7 @@ export function AccountSettings({
 }) {
   return (
     <>
-      <section>
+      <section className="account-panel">
         <h2>My profile</h2>
         <ActionForm
           label="Save profile"
@@ -132,6 +132,10 @@ function PasswordChange({ onChanged }: { onChanged: () => void }) {
         onChanged();
       }}
     >
+      <p id="password-change-help">
+        Enter the password you used to sign in, then choose a different password
+        with at least 12 characters.
+      </p>
       <label>
         Current password{" "}
         <input
@@ -148,6 +152,7 @@ function PasswordChange({ onChanged }: { onChanged: () => void }) {
           name="new_password"
           type="password"
           autoComplete="new-password"
+          aria-describedby="password-change-help"
           minLength={12}
           maxLength={1024}
           required
@@ -234,7 +239,7 @@ function UserManagement({ currentId }: { currentId: string }) {
     );
   }
   return (
-    <section>
+    <section className="account-panel">
       <h2>User management</h2>
       {error && <p role="alert">{error}</p>}
       <ActionForm

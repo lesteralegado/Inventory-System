@@ -31,8 +31,9 @@ export async function api<T>(
     body: multipart ? values : values ? JSON.stringify(values) : undefined,
   });
   if (!response.ok) {
-    const failure = await response.json();
-    const { message, details } = failure.error;
+    const failure = await response.json().catch(() => undefined);
+    const { message = "Unable to complete the request. Try again.", details } =
+      failure?.error ?? {};
     const fields: ApiError["fields"] = Array.isArray(details) ? details : [];
     const detailMessage = fields.length
       ? details
@@ -78,10 +79,10 @@ export function ActionForm({
     }
   }
   return (
-    <form onSubmit={submit}>
+    <form className="workspace-form" onSubmit={submit}>
       <fieldset disabled={busy}>
         {children}
-        <button>{label}</button>
+        <button className="workspace-primary">{label}</button>
         {feedback && (
           <p role={feedback.failed ? "alert" : "status"}>{feedback.text}</p>
         )}

@@ -61,6 +61,7 @@ test("a manager filters transactions and opens the linked reversal", async ({
   });
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto("/");
+  await page.getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("button", { name: "Transactions", exact: true }).click();
   await page.getByLabel("Type", { exact: true }).selectOption("RECEIVE");
   const filtered = page.waitForRequest((request) =>

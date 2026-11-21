@@ -59,6 +59,28 @@ test("staff open stock alerts from the dashboard and inspect a batch on a phone"
       json: { data: [alert], meta: { page: 1, page_size: 25, total: 1 } },
     }),
   );
+  await page.route("**/api/v1/stock?*", (route) =>
+    route.fulfill({
+      json: {
+        data: [
+          {
+            item_id: "gloves",
+            name: "Gloves",
+            sku: "G-1",
+            category_name: "Supplies",
+            on_hand: 8,
+            unit: "boxes",
+            batch_count: 1,
+            reorder_level: 10,
+            status: "LOW",
+            nearest_expiry: "2027-01-15",
+            location_name: "Main storeroom",
+          },
+        ],
+        meta: { page: 1, page_size: 25, total: 1 },
+      },
+    }),
+  );
   await page.route("**/api/v1/items/gloves", (route) =>
     route.fulfill({
       json: {
@@ -94,6 +116,23 @@ test("staff open stock alerts from the dashboard and inspect a batch on a phone"
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.screenshot({ path: info.outputPath("dashboard-desktop.png") });
   await page.setViewportSize({ width: 360, height: 800 });
+  const navigation = page.getByRole("navigation", { name: "Inventory" });
+  await navigation.getByRole("button", { name: "Stock", exact: true }).click();
+  const stockTable = page.getByRole("table", { name: "Stock" });
+  await expect(
+    stockTable.getByRole("rowheader", { name: /Gloves/ }),
+  ).toBeVisible();
+  const location = stockTable.getByText("Main storeroom");
+  await location.scrollIntoViewIfNeeded();
+  await expect(location).toBeInViewport();
+  await expect(
+    stockTable.getByText("Nearest expiry", { exact: true }).last(),
+  ).toBeVisible();
+  expect(
+    await stockTable.evaluate((table) => table.scrollWidth),
+  ).toBeLessThanOrEqual(328);
+  await page.screenshot({ path: info.outputPath("stock-phone.png") });
+  await navigation.getByRole("button", { name: "Dashboard" }).click();
   await page.getByRole("button", { name: "Low stock 1" }).click();
   await expect(page.getByLabel("Alert type")).toHaveValue("LOW");
   await page.getByRole("button", { name: "Gloves" }).click();
@@ -112,7 +151,8 @@ test("staff open stock alerts from the dashboard and inspect a batch on a phone"
 
 test("staff review a delivery before saving and can reopen the receipt", async ({
   page,
-}) => {
+}, info) => {
+  await page.setViewportSize({ width: 360, height: 800 });
   const receipt = {
     id: "receipt-1",
     received_on: "2025-04-30",
@@ -204,6 +244,13 @@ test("staff review a delivery before saving and can reopen the receipt", async (
   await page.getByRole("button", { name: "Review receipt" }).click();
   expect(submitted).toBe(false);
   await expect(page.getByText("₱37.50", { exact: true })).toBeVisible();
+  expect(
+    await page.locator("body").evaluate((body) => body.scrollWidth),
+  ).toBeLessThanOrEqual(360);
+  await page.screenshot({
+    path: info.outputPath("receipt-review-phone.png"),
+    fullPage: true,
+  });
   await page.getByRole("button", { name: "Confirm receipt" }).click();
   await expect(
     page.getByRole("heading", { name: "Receipt DR-1" }),
@@ -215,6 +262,16 @@ test("staff review a delivery before saving and can reopen the receipt", async (
   await expect(
     page.getByRole("button", { name: "Print receipt" }),
   ).toBeVisible();
+  await page.emulateMedia({ media: "print" });
+  await expect(
+    page.getByRole("heading", { name: "Receipt DR-1" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("navigation", { name: "Inventory" }),
+  ).toBeHidden();
+  await expect(
+    page.getByRole("button", { name: "Print receipt" }),
+  ).toBeHidden();
 });
 
 test("a manager creates an item and finds it through the catalog", async ({
@@ -313,7 +370,7 @@ test("a manager creates an item and finds it through the catalog", async ({
 
 test("a viewer signs in and reaches the dashboard without stock actions", async ({
   page,
-}) => {
+}, info) => {
   await page.route("**/api/v1/auth/me", (route) =>
     route.fulfill({ status: 401 }),
   );
@@ -328,6 +385,7 @@ test("a viewer signs in and reaches the dashboard without stock actions", async 
     }),
   );
   await page.goto("/");
+  await page.screenshot({ path: info.outputPath("sign-in-desktop.png") });
   await page.getByLabel("Email").fill("viewer@example.test");
   await page.getByLabel("Password").fill("fixture-password-only");
   await page.getByRole("button", { name: "Sign in" }).click();

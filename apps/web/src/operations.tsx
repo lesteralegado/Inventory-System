@@ -10,6 +10,14 @@ const alertLabels = {
   EXPIRED_WITH_STOCK: "Expired with stock",
 };
 const stockLabels = { OK: "OK", LOW: alertLabels.LOW, OUT: alertLabels.OUT };
+const movementLabels: Record<string, string> = {
+  RECEIVE: "Received",
+  ISSUE: "Issued",
+  ADJUST: "Adjusted",
+  DISPOSE: "Disposed",
+  RETURN: "Returned",
+  REVERSAL: "Reversed",
+};
 const alertTypes = Object.keys(alertLabels) as AlertType[];
 type AlertType = keyof typeof alertLabels;
 type OpenItem = (id: string) => void;
@@ -171,12 +179,14 @@ function AlertList({
 }
 
 export function Dashboard({
+  openTransactions,
   openAlerts,
   openItem,
   openReceive,
   openIssue,
 }: {
   openAlerts: (type: AlertType | "") => void;
+  openTransactions: () => void;
   openItem: OpenItem;
   openReceive?: () => void;
   openIssue?: () => void;
@@ -184,8 +194,8 @@ export function Dashboard({
   const result = useData("/dashboard", api<DashboardData>);
   const data = result.data;
   return (
-    <section className="ops-view">
-      <div className="ops-heading">
+    <section className="ops-view dashboard-view">
+      <div className="ops-heading dashboard-heading">
         <h2>Dashboard</h2>
         {(openReceive || openIssue) && (
           <div className="ops-heading">
@@ -212,6 +222,8 @@ export function Dashboard({
             {alertTypes.map((type) => (
               <button
                 key={type}
+                data-type={type}
+                data-active={data.counts[type] > 0}
                 aria-label={`${alertLabels[type]} ${data.counts[type]}`}
                 onClick={() => openAlerts(type)}
               >
@@ -236,6 +248,7 @@ export function Dashboard({
             <section>
               <div className="ops-section-heading">
                 <h3>Recent movements</h3>
+                <button onClick={openTransactions}>View history</button>
               </div>
               {data.transactions.length ? (
                 <ul className="ops-list">
@@ -259,7 +272,8 @@ export function Dashboard({
                       </div>
                       <div className="ops-list-status">
                         <span>
-                          {movement.txn_type}{" "}
+                          {movementLabels[movement.txn_type] ??
+                            movement.txn_type}{" "}
                           {movement.qty_change > 0 ? "+" : ""}
                           {movement.qty_change}
                         </span>
@@ -431,28 +445,44 @@ export function StockList({ openItem }: { openItem: OpenItem }) {
         <>
           {result.data.data.length ? (
             <div
-              className="ops-table"
+              className="ops-table stock-table"
               tabIndex={0}
               role="region"
               aria-label="Stock items"
             >
-              <table>
-                <thead>
-                  <tr>
-                    <th>Item</th>
-                    <th>Category</th>
-                    <th>On hand</th>
-                    <th>Batches</th>
-                    <th>Reorder level</th>
-                    <th>Status</th>
-                    <th>Nearest expiry</th>
-                    <th>Location</th>
+              <table role="table" aria-label="Stock">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th scope="col" role="columnheader">
+                      Item
+                    </th>
+                    <th scope="col" role="columnheader">
+                      Category
+                    </th>
+                    <th scope="col" role="columnheader">
+                      On hand
+                    </th>
+                    <th scope="col" role="columnheader">
+                      Batches
+                    </th>
+                    <th scope="col" role="columnheader">
+                      Reorder level
+                    </th>
+                    <th scope="col" role="columnheader">
+                      Status
+                    </th>
+                    <th scope="col" role="columnheader">
+                      Nearest expiry
+                    </th>
+                    <th scope="col" role="columnheader">
+                      Location
+                    </th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {result.data.data.map((item) => (
-                    <tr key={item.item_id}>
-                      <th scope="row">
+                    <tr role="row" key={item.item_id}>
+                      <th scope="row" role="rowheader">
                         <button
                           className="ops-item"
                           onClick={() => openItem(item.item_id)}
@@ -461,17 +491,52 @@ export function StockList({ openItem }: { openItem: OpenItem }) {
                         </button>
                         <span className="ops-muted">{item.sku}</span>
                       </th>
-                      <td>{item.category_name}</td>
-                      <td>
-                        {item.on_hand} {item.unit}
+                      <td role="cell">
+                        <span className="stock-field-label" aria-hidden="true">
+                          Category
+                        </span>
+                        <span>{item.category_name}</span>
                       </td>
-                      <td>{item.batch_count}</td>
-                      <td>{item.reorder_level}</td>
-                      <td>
-                        <Severity type={item.status} />
+                      <td role="cell">
+                        <span className="stock-field-label" aria-hidden="true">
+                          On hand
+                        </span>
+                        <span>
+                          {item.on_hand} {item.unit}
+                        </span>
                       </td>
-                      <td>{date(item.nearest_expiry)}</td>
-                      <td>{item.location_name ?? "—"}</td>
+                      <td role="cell">
+                        <span className="stock-field-label" aria-hidden="true">
+                          Batches
+                        </span>
+                        <span>{item.batch_count}</span>
+                      </td>
+                      <td role="cell">
+                        <span className="stock-field-label" aria-hidden="true">
+                          Reorder level
+                        </span>
+                        <span>{item.reorder_level}</span>
+                      </td>
+                      <td role="cell">
+                        <span className="stock-field-label" aria-hidden="true">
+                          Status
+                        </span>
+                        <span>
+                          <Severity type={item.status} />
+                        </span>
+                      </td>
+                      <td role="cell">
+                        <span className="stock-field-label" aria-hidden="true">
+                          Nearest expiry
+                        </span>
+                        <span>{date(item.nearest_expiry)}</span>
+                      </td>
+                      <td role="cell">
+                        <span className="stock-field-label" aria-hidden="true">
+                          Location
+                        </span>
+                        <span>{item.location_name ?? "—"}</span>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -582,26 +647,35 @@ function StockItemPanel({
   const refs = useData(editable ? "catalog" : null, loadEditReferences);
   return (
     <>
-      {item.is_active && (onReceive || onIssue) && (
-        <div className="ops-pagination">
-          {onReceive && (
-            <button onClick={() => onReceive(item)}>Receive this item</button>
-          )}
-          {onIssue && (
-            <button className="ops-primary" onClick={() => onIssue(item)}>
-              Issue this item
-            </button>
-          )}
-        </div>
-      )}
-      {editable && !refs.data && (
-        <Wait {...refs} label="item editing options" />
-      )}
-      {item.is_active && canAdjust && (
-        <MovementForm batches={item.batches} onApplied={onMovementApplied} />
-      )}
       <ItemPanel
         item={item}
+        actions={
+          <>
+            {item.is_active && (onReceive || onIssue) && (
+              <div className="item-detail-actions">
+                {onReceive && (
+                  <button onClick={() => onReceive(item)}>
+                    Receive this item
+                  </button>
+                )}
+                {onIssue && (
+                  <button className="ops-primary" onClick={() => onIssue(item)}>
+                    Issue this item
+                  </button>
+                )}
+              </div>
+            )}
+            {item.is_active && canAdjust && (
+              <MovementForm
+                batches={item.batches}
+                onApplied={onMovementApplied}
+              />
+            )}
+            {editable && !refs.data && (
+              <Wait {...refs} label="item editing options" />
+            )}
+          </>
+        }
         editable={editable && Boolean(refs.data)}
         categories={refs.data?.[0] ?? []}
         locations={refs.data?.[1] ?? []}
@@ -669,7 +743,7 @@ export function ClinicSettings({
                 />
               </label>
               <label className="ops-field">
-                DPO name
+                Data protection officer name
                 <input
                   name="dpo_name"
                   defaultValue={data.dpo_name}
@@ -678,7 +752,7 @@ export function ClinicSettings({
                 />
               </label>
               <label className="ops-field">
-                DPO email
+                Data protection officer email
                 <input
                   name="dpo_email"
                   type="email"

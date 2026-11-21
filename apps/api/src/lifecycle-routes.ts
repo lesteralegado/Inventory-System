@@ -21,10 +21,15 @@ const edit = z
   .refine((value) => Object.keys(value).length > 0);
 const create = z.strictObject({ full_name, email, role, temporary_password });
 const reset = z.strictObject({ temporary_password });
-const change = z.strictObject({
-  current_password: z.string().min(1).max(1024),
-  new_password: temporary_password,
-});
+const change = z
+  .strictObject({
+    current_password: z.string().min(1).max(1024),
+    new_password: newPassword,
+  })
+  .refine((body) => body.current_password !== body.new_password, {
+    path: ["new_password"],
+    message: "Choose a password different from your current password.",
+  });
 
 function fail(res: Response, status: number, code: string, message: string) {
   res.status(status).json({ error: { code, message } });
@@ -75,6 +80,8 @@ export function createLifecycleRoutes(database: Pool) {
       body.new_password,
       body.current_password,
     );
+    if (result.status === 403)
+      return fail(res, 403, "FORBIDDEN", "Current password is incorrect.");
     if (result.status !== 200) return send(res, result);
     await new Promise<void>((resolve, reject) =>
       req.session.destroy((error) => (error ? reject(error) : resolve())),

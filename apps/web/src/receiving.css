@@ -48,7 +48,8 @@
 }
 
 @media print {
-  main:has(.receipt-print) > :not(.receiving),
+  body:has(.receipt-print) .inventory-header,
+  body:has(.receipt-print) .inventory-nav,
   .receiving:has(.receipt-print) > :not(.receipt-print),
   body:has(.receipt-print) .receipt-print .receipt-controls {
     display: none;
@@ -56,5 +57,13 @@
 
   .receipt-table {
     overflow: visible;
+  }
+
+  body:has(.receipt-print)
+    :is(.inventory-app, .inventory-main, .inventory-content) {
+    display: block;
+    min-height: 0;
+    padding: 0;
+    background: white;
   }
 }
