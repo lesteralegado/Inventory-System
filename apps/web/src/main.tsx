@@ -13,6 +13,7 @@ import { Catalog } from "./catalog.js";
 import { api } from "./forms.js";
 import "./operations.css";
 
+const Transactions = lazy(() => import("./transactions.js"));
 const Approvals = lazy(() =>
   import("./stock-movements.js").then(({ Approvals }) => ({
     default: Approvals,
@@ -49,6 +50,7 @@ type View =
   | "issue"
   | "settings"
   | "import"
+  | "transactions"
   | "approvals"
   | "account";
 type AlertFilter = Parameters<typeof Alerts>[0]["initialType"];
@@ -60,6 +62,7 @@ function Inventory() {
   const [clinicName, setClinicName] = useState("");
   const [alertType, setAlertType] = useState<AlertFilter>("");
   const [itemId, setItemId] = useState<string>();
+  const [approvalId, setApprovalId] = useState<string>();
   const [stockRevision, setStockRevision] = useState(0);
   const [recentIssueDestinations, setRecentIssueDestinations] = useState<
     string[]
@@ -90,6 +93,7 @@ function Inventory() {
     };
   }, [signedIn]);
   function navigate(next: View) {
+    setApprovalId(undefined);
     if (next !== "receive" && receiptId) showReceipt(null);
     if (next === "alerts") setAlertType("");
     setReceiveChoice(undefined);
@@ -216,6 +220,7 @@ function Inventory() {
                     [
                       ["dashboard", "Dashboard"],
                       ["stock", "Stock"],
+                      ["transactions", "Transactions"],
                       ["alerts", "Alerts"],
                       ...(user.permissions.includes("move")
                         ? [
@@ -315,9 +320,26 @@ function Inventory() {
                       ) : view === "import" &&
                         user.permissions.includes("import") ? (
                         <ItemImport />
+                      ) : view === "transactions" ? (
+                        <Transactions
+                          canReverse={user.permissions.includes("adjust")}
+                          canExport={user.permissions.includes("export")}
+                          openReceipt={(id) => {
+                            navigate("receive");
+                            showReceipt(id);
+                          }}
+                          openApproval={(id) => {
+                            navigate("approvals");
+                            setApprovalId(id);
+                          }}
+                        />
                       ) : view === "approvals" &&
                         user.permissions.includes("adjust") ? (
-                        <Approvals userId={user.id} />
+                        <Approvals
+                          key={approvalId ?? "queue"}
+                          userId={user.id}
+                          approvalId={approvalId}
+                        />
                       ) : view === "stock" ? (
                         <StockList openItem={openItem} />
                       ) : view === "alerts" ? (

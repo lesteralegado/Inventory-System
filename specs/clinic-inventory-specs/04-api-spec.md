@@ -145,7 +145,7 @@ Clients must submit `expected_allocation: [{ batch_id, take }]` for multi-batch 
 | POST | /approvals/:id/approve | ADMIN, MANAGER | Returns `200` with the decided approval and its transaction. Returns `403` for the requester and `409` if already decided or stock cannot cover the movement. |
 | POST | /approvals/:id/reject | ADMIN, MANAGER | Body: `{ decision_note }` required. Returns `200` with the decided approval. Returns `403` for the requester and `409` if already decided. |
 
-Reversals (correcting a wrong transaction): `POST /transactions/:id/reverse` with body `{ reason }`, ADMIN or MANAGER only. Creates a REVERSAL transaction. A transaction may have only one direct reversal; a reversal may itself be reversed. Reject a stock-reducing reversal if it would make batch on-hand negative.
+Reversals (correcting a wrong transaction): `POST /transactions/:id/reverse` with body `{ reason }`, ADMIN or MANAGER only. Creates a REVERSAL transaction. Returns `201` with the reversal. A transaction may have only one direct reversal; a reversal may itself be reversed. Returns `409` for an existing direct reversal or a stock-reducing reversal that would make batch on-hand negative.
 
 ## 12. Stock, alerts, and dashboard
 
@@ -161,7 +161,10 @@ Reversals (correcting a wrong transaction): `POST /transactions/:id/reverse` wit
 | Method | Path | Role | Description |
 |--------|------|------|-------------|
 | GET | /transactions | any | Query: `from`, `to`, `type`, `item_id`, `batch_id`, `performed_by`, `page`, `page_size` |
-| GET | /transactions/:id | any | Single transaction |
+| GET | /transactions/options | any | Item, batch, and performer choices drawn from transaction history. Batch choices include `item_id`. |
+| GET | /transactions/:id | any | Single transaction, including `reversal_id` and `reversal_audited_at` when present. |
+
+History returns `{ data, meta: { page, page_size, total } }` in descending occurrence order. History and detail include `unit_cost_centavos_exact` as decimal text for lossless display of bigint costs. Date-only bounds include the entire selected day in Asia/Manila. Timestamp bounds are inclusive.
 
 No POST, PATCH, or DELETE on this resource except the reversal endpoint above.
 
@@ -188,7 +191,7 @@ All reports support `format=json` (default) or `format=csv`.
 | POST | /import/opening-stock/preview | ADMIN, MANAGER | Same pattern for opening stock |
 | POST | /import/opening-stock/:import_id/commit | ADMIN, MANAGER | |
 | GET | /export/items.csv | any with export permission | |
-| GET | /export/transactions.csv | any with export permission | Query: same filters as /transactions |
+| GET | /export/transactions.csv | any with export permission | Same filters as /transactions. Exports all matching rows with a UTF-8 BOM. |
 
 Item CSVs use the header returned by the template. The `category` column uses the existing category name and `storage_location` uses the existing location code. Leave barcode, generic name, storage location, and notes empty when they do not apply. Enter the reorder level as a nonnegative integer and the two flags as `true` or `false`.
 

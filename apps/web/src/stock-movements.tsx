@@ -256,8 +256,17 @@ export function MovementForm({
   );
 }
 
-export function Approvals({ userId }: { userId: string }) {
-  const [status, setStatus] = useState<Status>("PENDING");
+export function Approvals({
+  userId,
+  approvalId,
+}: {
+  userId: string;
+  approvalId?: string;
+}) {
+  const [status, setStatus] = useState<Status>(
+    approvalId ? "APPROVED" : "PENDING",
+  );
+  const [linkedApproval, setLinkedApproval] = useState(approvalId);
   const [rows, setRows] = useState<Approval[]>();
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
@@ -304,9 +313,17 @@ export function Approvals({ userId }: { userId: string }) {
     }
   }
 
+  const visibleRows = linkedApproval
+    ? rows?.filter((row) => row.id === linkedApproval)
+    : rows;
   return (
     <section className="ops-view approvals-view">
       <h2>Approvals</h2>
+      {linkedApproval && (
+        <button onClick={() => setLinkedApproval(undefined)}>
+          Show all approved requests
+        </button>
+      )}
       <label className="ops-field">
         Request status
         <select
@@ -314,6 +331,7 @@ export function Approvals({ userId }: { userId: string }) {
           value={status}
           onChange={(event) => {
             setRows(undefined);
+            setLinkedApproval(undefined);
             setError("");
             setFeedback("");
             setStatus(event.target.value as Status);
@@ -347,12 +365,12 @@ export function Approvals({ userId }: { userId: string }) {
           Loading approvals…
         </p>
       )}
-      {rows?.length === 0 && (
+      {visibleRows?.length === 0 && (
         <p className="ops-message">No {status.toLowerCase()} requests.</p>
       )}
-      {rows && rows.length > 0 && (
+      {visibleRows && visibleRows.length > 0 && (
         <ul className="approval-requests">
-          {rows.map((row) => (
+          {visibleRows.map((row) => (
             <li key={row.id}>
               <h3>
                 {row.item_name}{" "}

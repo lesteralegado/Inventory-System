@@ -34,6 +34,7 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
       "0002_receiving",
       "0003_operational_stock",
       "0004_stock_approvals",
+      "0005_transaction_reversals",
     ]) {
       await database.query(
         await readFile(
@@ -634,5 +635,154 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
       .send({ decision_note: "Recount first" })
       .expect(200);
     await balance(78);
+  });
+  it("filters and exports history and safely reverses ledger entries", async () => {
+    const agent = request.agent(app);
+    const login = await agent
+      .post("/api/v1/auth/login")
+      .send({ email: "import@example.test", password })
+      .expect(200);
+    const csrf = (login.headers["set-cookie"] as unknown as string[])
+      .find((cookie) => cookie.startsWith("csrf="))!
+      .split(";")[0]!
+      .slice(5);
+    const {
+      rows: [item],
+    } = await database.query(
+      "INSERT INTO items (sku,name,category_id,unit) SELECT 'TXN-01','History fixture',id,'piece' FROM categories WHERE name='Medicines' RETURNING id",
+    );
+    const receipt = await agent
+      .post("/api/v1/receipts")
+      .set("X-CSRF-Token", csrf)
+      .send({
+        lines: [
+          {
+            item_id: item!.id,
+            batch_number: "HISTORY",
+            expiry_date: "2099-01-01",
+            quantity: 10,
+            unit_cost_centavos: 321,
+          },
+        ],
+      })
+      .expect(201);
+    const batchId = receipt.body.lines[0].batch_id;
+    const endpoint = "/api/v1/transactions";
+    const filter = {
+      item_id: item!.id,
+      batch_id: batchId,
+      type: "RECEIVE",
+      from: "2000-01-01",
+      to: "2099-01-01",
+    };
+    const history = await agent.get(endpoint).query(filter).expect(200);
+    expect(history.body.meta.total).toBe(1);
+    const original = history.body.data[0];
+    await agent
+      .get(endpoint + "/options")
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body.items).toContainEqual({
+          id: item!.id,
+          label: "History fixture (TXN-01)",
+        });
+        expect(body.batches).toContainEqual({
+          id: batchId,
+          item_id: item!.id,
+          label: "HISTORY (TXN-01)",
+        });
+        expect(body.users).toContainEqual({
+          id: original.performed_by,
+          label: "Import manager",
+        });
+      });
+    await agent
+      .get(endpoint)
+      .query({ ...filter, performed_by: randomUUID() })
+      .expect(200)
+      .expect(({ body }) => expect(body.meta.total).toBe(0));
+
+    expect(original).toMatchObject({
+      qty_change: 10,
+      receipt_id: receipt.body.id,
+    });
+    await agent
+      .get(endpoint)
+      .query({ ...filter, type: "ISSUE" })
+      .expect(200)
+      .expect(({ body }) => expect(body.data).toEqual([]));
+    await agent
+      .get(endpoint)
+      .query({ ...filter, to: "2001-01-01" })
+      .expect(200)
+      .expect(({ body }) => expect(body.data).toEqual([]));
+    const csv = await agent
+      .get("/api/v1/export/transactions.csv")
+      .query({ ...filter, performed_by: original.performed_by })
+      .expect(200);
+    expect(csv.text.startsWith("\uFEFF")).toBe(true);
+    expect(csv.text).toContain(original.id);
+    const reverse = (id: string) =>
+      agent
+        .post(endpoint + "/" + id + "/reverse")
+        .set("X-CSRF-Token", csrf)
+        .send({ reason: "Correct ledger entry" });
+    await agent
+      .post("/api/v1/issues")
+      .set("X-CSRF-Token", csrf)
+      .send({
+        destination: "Laboratory",
+        lines: [{ item_id: item!.id, quantity: 1, batch_id: batchId }],
+      })
+      .expect(201);
+    await reverse(original.id).expect(409);
+    const issues = await agent
+      .get(endpoint)
+      .query({ item_id: item!.id, type: "ISSUE" })
+      .expect(200);
+    const restored = await reverse(issues.body.data[0].id).expect(201);
+    expect(restored.body.qty_change).toBe(1);
+    const attempts = await Promise.all([
+      reverse(original.id),
+      reverse(original.id),
+    ]);
+    expect(attempts.map(({ status }) => status).sort()).toEqual([201, 409]);
+    const reversal = attempts.find(({ status }) => status === 201)!;
+    expect(reversal.body).toMatchObject({
+      txn_type: "REVERSAL",
+      qty_change: -10,
+      unit_cost_centavos: 321,
+      related_txn_id: original.id,
+    });
+    await reverse(original.id).expect(409);
+    const audit = await database.query(
+      "SELECT action, performed_by FROM audit_log WHERE entity='transactions' AND entity_id=$1",
+      [reversal.body.id],
+    );
+    expect(audit.rows).toEqual([
+      { action: "REVERSE", performed_by: original.performed_by },
+    ]);
+    await agent
+      .get("/api/v1/batches/" + batchId)
+      .expect(200)
+      .expect(({ body }) => expect(body.on_hand).toBe(0));
+    await agent
+      .get(endpoint + "/" + original.id)
+      .expect(200)
+      .expect(({ body }) =>
+        expect(body).toMatchObject({
+          qty_change: 10,
+          reversal_id: reversal.body.id,
+        }),
+      );
+    await agent
+      .get(endpoint + "/" + reversal.body.id)
+      .expect(200)
+      .expect(({ body }) =>
+        expect(body.reversal_audited_at).toEqual(expect.any(String)),
+      );
+    await reverse(reversal.body.id)
+      .expect(201)
+      .expect(({ body }) => expect(body.qty_change).toBe(10));
   });
 });

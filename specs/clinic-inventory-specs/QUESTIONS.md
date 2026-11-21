@@ -49,6 +49,20 @@
 - Option chosen (temporary): Require a note for Other on both movement types. Store the decision maker as the ledger performer for approved movements and retain the requester on the linked approval. Apply the distinct decision maker rule to rejections as well as approvals.
 - Owner to confirm: Project maintainer.
 
+## 2026-11-21: Transaction date filters and CSV pagination
+
+- Spec reference: FR-TXN-003, FR-IMP-004, and transaction and CSV endpoints.
+- Question: Which time zone applies to date-only filters and does CSV export use the current page?
+- Option chosen (temporary): Include each selected calendar day in Asia/Manila and export all matching rows.
+- Owner to confirm: Project maintainer.
+
+## 2026-11-21: Transaction navigation and audit visibility
+
+- Spec reference: UI sections 2 and 3.10 and Ticket 11.
+- Question: Where should Transactions and reversal audit records appear while the app has flat navigation and no general audit screen?
+- Option chosen (temporary): Add Transactions to the existing inventory navigation. Show reversal details in the transaction view and append reversal events to the audit log.
+- Owner to confirm: Project maintainer.
+
 Agents log unresolved ambiguities here. Format:
 
 ## YYYY-MM-DD: short title

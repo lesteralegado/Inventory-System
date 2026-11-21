@@ -1,0 +1,82 @@
+﻿.transaction-history {
+  display: grid;
+  gap: 1rem;
+}
+
+.transaction-heading,
+.transaction-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.transaction-heading {
+  justify-content: space-between;
+}
+
+.transaction-heading :is(h2, h3) {
+  margin: 0;
+}
+
+.transaction-history .transaction-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  align-items: end;
+}
+
+.transaction-filters :is(input, select) {
+  width: 100%;
+  min-width: 0;
+}
+
+.transaction-table {
+  overflow: auto;
+}
+
+.transaction-table small {
+  display: block;
+  margin-top: 0.25rem;
+}
+
+.transaction-in,
+.transaction-out {
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.transaction-in {
+  color: #17634d;
+}
+.transaction-out {
+  color: #984333;
+}
+
+.transaction-detail {
+  padding: 1rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.transaction-facts {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+}
+
+.transaction-facts dd {
+  margin: 0;
+}
+.transaction-facts dt {
+  font-weight: 650;
+}
+
+.transaction-detail details {
+  margin-top: 1rem;
+}
+
+.transaction-detail summary {
+  cursor: pointer;
+  width: fit-content;
+}

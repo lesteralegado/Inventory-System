@@ -35,7 +35,7 @@ export class MovementError extends Error {
   }
 }
 
-async function transaction<T>(
+export async function transaction<T>(
   database: Pool,
   run: (connection: PoolClient) => Promise<T>,
 ) {
@@ -53,7 +53,7 @@ async function transaction<T>(
   }
 }
 
-async function lockBatch(connection: PoolClient, batchId: string) {
+export async function lockBatch(connection: PoolClient, batchId: string) {
   const item = await connection.query(
     "SELECT i.id FROM items i JOIN batches b ON b.item_id=i.id WHERE b.id=$1 FOR UPDATE OF i",
     [batchId],
@@ -82,7 +82,7 @@ async function lockBatch(connection: PoolClient, batchId: string) {
   };
 }
 
-function checkBalance(onHand: bigint, change: number) {
+export function checkBalance(onHand: bigint, change: number) {
   if (onHand + BigInt(change) < 0n)
     throw new MovementError(
       409,

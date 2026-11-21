@@ -1,3 +1,4 @@
+import { createTransactionRoutes } from "./transaction-routes.js";
 import { createStockMovementRoutes } from "./stock-movement-routes.js";
 import { createOpeningStockRoutes } from "./opening-stock.js";
 import { createIssueRoutes } from "./issue-routes.js";
@@ -193,5 +194,6 @@ export function createAuth(database: Pool, secret: string, secure: boolean) {
   router.use(createStockRoutes(database));
   router.use(createIssueRoutes(database));
   router.use(createStockMovementRoutes(database));
+  router.use(createTransactionRoutes(database));
   return router;
 }
