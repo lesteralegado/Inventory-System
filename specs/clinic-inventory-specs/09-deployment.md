@@ -29,6 +29,7 @@ Alternative: any VPS (for example, a DigitalOcean or Hostinger VPS) running Dock
 - Express serves `apps/web/dist` for all non-API routes, with a fallback to `index.html` for SPA routing.
 - Health check: `GET /api/v1/health`.
 - The container runs `prisma migrate deploy` on startup, before the server starts listening. If the migration fails, the container exits.
+- Schema migrations require a database login with role-management authority. The API login must have membership in the `inventory_app` role, which is limited to reading and appending ledger and audit rows.
 
 ## 4. CI/CD (GitHub Actions)
 

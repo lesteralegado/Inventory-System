@@ -45,6 +45,13 @@ interface ItemDetail extends Item {
     batch_number: string;
     on_hand: number;
     expiry_date: string | null;
+    weighted_average_cost_centavos: number;
+    receipt_history: {
+      id: string;
+      received_on: string;
+      delivery_reference: string | null;
+      supplier_name: string | null;
+    }[];
   }[];
   transactions: { id: string; txn_type: string; qty_change: number }[];
   last_movement_at: string | null;
@@ -586,6 +593,10 @@ function ItemPanel({
   refresh: () => void;
   close: () => void;
 }) {
+  const [includeEmpty, setIncludeEmpty] = useState(false);
+  const batches = item.batches.filter(
+    (batch) => includeEmpty || batch.on_hand > 0,
+  );
   return (
     <section>
       <h3>{item.name}</h3>
@@ -629,17 +640,50 @@ function ItemPanel({
         )}
       </dl>
       <h4>Batches</h4>
-      {item.batches.length ? (
+      {item.batches.some((batch) => batch.on_hand <= 0) && (
+        <label>
+          <input
+            type="checkbox"
+            checked={includeEmpty}
+            onChange={(event) => setIncludeEmpty(event.target.checked)}
+          />{" "}
+          Show empty batches
+        </label>
+      )}
+      {batches.length ? (
         <ul>
-          {item.batches.map((batch) => (
+          {batches.map((batch) => (
             <li key={batch.id}>
               {batch.batch_number} · {batch.on_hand} on hand
               {batch.expiry_date && ` · Expires ${batch.expiry_date}`}
+              {" · "}Average unit cost{" "}
+              {new Intl.NumberFormat("en-PH", {
+                style: "currency",
+                currency: "PHP",
+              }).format(batch.weighted_average_cost_centavos / 100)}
+              {batch.receipt_history.length > 0 && (
+                <ul>
+                  {batch.receipt_history.map((receipt) => (
+                    <li key={receipt.id}>
+                      <a href={`?receipt=${encodeURIComponent(receipt.id)}`}>
+                        {receipt.delivery_reference ||
+                          `Receipt on ${receipt.received_on}`}
+                      </a>
+                      {" · "}
+                      {receipt.supplier_name || "No supplier"}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </li>
           ))}
         </ul>
       ) : (
-        <p>No batches recorded.</p>
+        <p>
+          {item.batches.length
+            ? "No batches with stock."
+            : "No batches recorded."}
+        </p>
       )}
       <h4>Transaction history</h4>
       {item.transactions.length ? (

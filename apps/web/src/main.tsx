@@ -1,13 +1,25 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { lazy, Suspense, useEffect, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { AccountSettings, FirstLogin, type ClinicUser } from "./accounts.js";
 import { Catalog } from "./catalog.js";
+const Receiving = lazy(() => import("./receiving.js"));
 
 function Inventory() {
   const [user, setUser] = useState<ClinicUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [showCatalog, setShowCatalog] = useState(false);
+  const [receiptId, setReceiptId] = useState(() =>
+    new URLSearchParams(window.location.search).get("receipt"),
+  );
+  const [showReceiving, setShowReceiving] = useState(Boolean(receiptId));
+  function showReceipt(id: string | null) {
+    const url = new URL(window.location.href);
+    if (id) url.searchParams.set("receipt", id);
+    else url.searchParams.delete("receipt");
+    window.history.replaceState(null, "", url);
+    setReceiptId(id);
+  }
   useEffect(() => {
     void fetch("/api/v1/auth/me")
       .then(async (response) => {
@@ -64,6 +76,8 @@ function Inventory() {
         throw new Error("Logout failed");
       setUser(null);
       setShowCatalog(false);
+      setShowReceiving(false);
+      showReceipt(null);
       setError("");
     } catch {
       setError("Unable to sign out. Try again.");
@@ -85,18 +99,40 @@ function Inventory() {
               <nav aria-label="Inventory">
                 <button
                   aria-pressed={showCatalog}
-                  onClick={() => setShowCatalog((value) => !value)}
+                  onClick={() => {
+                    setShowReceiving(false);
+                    showReceipt(null);
+                    setShowCatalog((value) => !value);
+                  }}
                 >
                   Catalog
                 </button>
                 {user.permissions.includes("move") && (
                   <>
-                    <span>Receive</span> <span>Issue</span>
+                    <button
+                      aria-pressed={showReceiving}
+                      onClick={() => {
+                        setShowCatalog(false);
+                        if (showReceiving) showReceipt(null);
+                        setShowReceiving((value) => !value);
+                      }}
+                    >
+                      Receive
+                    </button>{" "}
+                    <span>Issue</span>
                   </>
                 )}
                 {user.permissions.includes("adjust") && <span>Adjust</span>}
               </nav>
-              {showCatalog ? (
+              {showReceiving ? (
+                <Suspense fallback={<p role="status">Loading receiving…</p>}>
+                  <Receiving
+                    receiptId={receiptId}
+                    onReceipt={showReceipt}
+                    canReceive={user.permissions.includes("move")}
+                  />
+                </Suspense>
+              ) : showCatalog ? (
                 <Catalog editable={user.permissions.includes("catalog")} />
               ) : (
                 <AccountSettings user={user} onChange={setUser} />

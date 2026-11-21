@@ -14,13 +14,16 @@ export interface CatalogQuery {
   include_inactive?: boolean;
 }
 
-// Receiving introduces the ledger in Ticket 05. Until then every item starts at zero.
 const itemSource = `
   SELECT i.*, c.name AS category_name, s.name AS storage_location_name,
-    0 AS on_hand, 'OUT'::text AS status
+    stock.on_hand::float8 AS on_hand, stock.batch_count::float8 AS batch_count,
+    stock.nearest_expiry::text AS nearest_expiry,
+    CASE WHEN stock.on_hand <= 0 THEN 'OUT'
+         WHEN stock.on_hand <= i.reorder_level THEN 'LOW' ELSE 'OK' END AS status
   FROM items i
   JOIN categories c ON c.id = i.category_id
   LEFT JOIN storage_locations s ON s.id = i.storage_location_id
+  JOIN v_item_stock stock ON stock.item_id = i.id
 `;
 
 export function createCatalog(database: Pool) {
@@ -141,15 +144,36 @@ export function createCatalog(database: Pool) {
     list,
     write,
     async detail(id: string) {
-      const item = await findItem(id);
-      return (
-        item && {
-          ...item,
-          batches: [],
-          transactions: [],
-          last_movement_at: null,
-        }
+      const { rows } = await database.query(
+        `SELECT item.*,
+           COALESCE(batch.data, '[]'::jsonb) AS batches,
+           COALESCE(movement.data, '[]'::jsonb) AS transactions,
+           movement.last_movement_at
+         FROM (${itemSource}) item
+         LEFT JOIN LATERAL (
+           SELECT jsonb_agg(jsonb_build_object(
+             'id', b.id, 'batch_number', b.batch_number, 'expiry_date', b.expiry_date,
+             'on_hand', stock.on_hand, 'weighted_average_cost_centavos', b.weighted_average_cost_centavos,
+             'receipt_history', COALESCE(history.data, '[]'::jsonb)
+           ) ORDER BY b.expiry_date NULLS LAST, b.id) AS data
+           FROM batches b JOIN v_batch_stock stock ON stock.batch_id = b.id
+           LEFT JOIN LATERAL (
+             SELECT jsonb_agg(jsonb_build_object(
+               'id', r.id, 'received_on', r.received_on,
+               'delivery_reference', r.delivery_reference, 'supplier_name', s.name
+             ) ORDER BY r.received_on DESC, r.id) AS data
+             FROM receipts r LEFT JOIN suppliers s ON s.id = r.supplier_id
+             WHERE EXISTS (SELECT 1 FROM transactions t WHERE t.batch_id = b.id AND t.receipt_id = r.id)
+           ) history ON true WHERE b.item_id = item.id
+         ) batch ON true
+         LEFT JOIN LATERAL (
+           SELECT jsonb_agg(to_jsonb(t) ORDER BY t.occurred_at DESC, t.id) AS data,
+             max(t.occurred_at) AS last_movement_at
+           FROM transactions t WHERE t.item_id = item.id
+         ) movement ON true WHERE item.id = $1`,
+        [id],
       );
+      return rows[0];
     },
     async lookup(code: string) {
       const { rows } = await database.query<CatalogRow>(

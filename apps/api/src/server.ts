@@ -11,6 +11,7 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 }
 const database = new pg.Pool({
   connectionString: DATABASE_URL,
+  options: "-c role=inventory_app",
   connectionTimeoutMillis: 2000,
   query_timeout: 2000,
 });

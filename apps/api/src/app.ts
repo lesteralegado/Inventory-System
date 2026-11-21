@@ -41,6 +41,20 @@ export function createApp({
     if (
       error &&
       typeof error === "object" &&
+      "type" in error &&
+      error.type === "entity.too.large"
+    ) {
+      res.status(413).json({
+        error: {
+          code: "VALIDATION_ERROR",
+          message: "Request body is too large",
+        },
+      });
+      return;
+    }
+    if (
+      error &&
+      typeof error === "object" &&
       "code" in error &&
       error.code === "23505" &&
       "constraint" in error &&

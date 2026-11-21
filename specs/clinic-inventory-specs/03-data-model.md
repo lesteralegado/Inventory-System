@@ -90,6 +90,7 @@ to it.
 | received_on | date NOT NULL | Defaults to the clinic's current date |
 | notes | text NULL | |
 | received_by | uuid FK users NOT NULL | |
+| line_count | int NOT NULL | Number of positions reserved for the confirmed receipt's lines |
 
 ### transactions
 Immutable ledger of all stock changes.
@@ -108,6 +109,7 @@ Immutable ledger of all stock changes.
 | authorized_receiver | text NULL | Required for controlled items on ISSUE |
 | related_txn_id | uuid FK transactions NULL | Set for RETURN (points to ISSUE) and REVERSAL (points to original) |
 | receipt_id | uuid FK receipts NULL | Set on RECEIVE transactions created for a receipt |
+| receipt_line | int NULL | Zero-based position within the confirmed receipt, unique per receipt |
 | approval_id | uuid FK approvals NULL | Set when approval was required |
 | performed_by | uuid FK users NOT NULL | |
 | occurred_at | timestamptz NOT NULL default now() | Business date/time; may differ from created_at for backdated receipts |

@@ -21,9 +21,17 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
     connectionString: databaseUrl,
     options: "-c search_path=" + schema,
   });
+  const applicationDatabase = new pg.Pool({
+    connectionString: databaseUrl,
+    options: "-c search_path=" + schema + " -c role=inventory_app",
+  });
   const app = createApp({
     checkDatabase: async () => true,
-    auth: { database, secret: randomUUID(), secure: false },
+    auth: {
+      database: applicationDatabase,
+      secret: randomUUID(),
+      secure: false,
+    },
   });
   const password = "fixture-password-only";
 
@@ -42,6 +50,12 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
       ),
     );
     await database.query(
+      await readFile(
+        new URL("../drizzle/0002_receiving.sql", import.meta.url),
+        "utf8",
+      ),
+    );
+    await database.query(
       "INSERT INTO settings (id, clinic_name, dpo_name, dpo_email) VALUES (1, 'Test clinic', 'Clinic DPO', 'dpo@example.test')",
     );
     for (const email of ["viewer@example.test", "lock@example.test"]) {
@@ -52,6 +66,7 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
     }
   });
   afterAll(async () => {
+    await applicationDatabase.end();
     await database.end();
     try {
       await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
@@ -497,5 +512,187 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
     await expect(database.query("DELETE FROM audit_log")).rejects.toMatchObject(
       { code: "42501" },
     );
+  });
+
+  it("receives all lines atomically, reuses batches, and keeps original unit costs", async () => {
+    const receivingApp = createApp({
+      checkDatabase: async () => true,
+      auth: {
+        database: applicationDatabase,
+        secret: randomUUID(),
+        secure: false,
+      },
+    });
+    const person = (
+      await database.query(
+        "INSERT INTO users (full_name,email,password_hash,role) VALUES ('Receiver','receiver@example.test',$1,'STAFF') RETURNING id",
+        [await hash(password)],
+      )
+    ).rows[0];
+    const item = (
+      await database.query(
+        "INSERT INTO items (sku,name,category_id,unit) SELECT 'RECEIVE-1','Receiving item',id,'piece' FROM categories WHERE name='Medicines' RETURNING id",
+      )
+    ).rows[0];
+    const supplier = (
+      await database.query(
+        "INSERT INTO suppliers (name) VALUES ('Receiving supplier') RETURNING id",
+      )
+    ).rows[0];
+    const receiver = request.agent(receivingApp);
+    const login = await receiver
+      .post("/api/v1/auth/login")
+      .send({ email: "receiver@example.test", password });
+    expect(login.status).toBe(200);
+    const cookies = login.headers["set-cookie"] as unknown as string[];
+    const csrf = cookies
+      .find((cookie) => cookie.startsWith("csrf="))!
+      .split(";")[0]!
+      .slice(5);
+    const receipt = {
+      delivery_reference: "DR-1",
+      supplier_id: supplier.id,
+      received_on: "2025-04-30",
+      notes: "Local delivery",
+    };
+    const line = {
+      item_id: item.id,
+      batch_number: "  CL-1  ",
+      expiry_date: "2099-01-01",
+      quantity: 2,
+      unit_cost_centavos: 100,
+    };
+    const receive = (lines: object[]) =>
+      receiver
+        .post("/api/v1/receipts")
+        .set("X-CSRF-Token", csrf)
+        .send({ ...receipt, lines });
+    const invalid = await receive([
+      line,
+      { ...line, batch_number: "CL-2" },
+      { ...line, batch_number: "CL-3", expiry_date: "2000-01-01" },
+    ]);
+    expect(invalid.status).toBe(400);
+    expect(invalid.body.error.details).toEqual([
+      expect.objectContaining({ path: "lines.2.expiry_date" }),
+    ]);
+    expect((await receiver.get("/api/v1/items/" + item.id)).body).toMatchObject(
+      { on_hand: 0, batches: [] },
+    );
+    const created = await receive([
+      line,
+      { ...line, batch_number: "CL-2" },
+      { ...line, batch_number: "CL-3" },
+    ]);
+    expect(created.status).toBe(201);
+    expect(created.body.lines).toHaveLength(3);
+    expect(
+      new Set(
+        created.body.lines.map((entry: { batch_id: string }) => entry.batch_id),
+      ).size,
+    ).toBe(3);
+    const receiptPath = "/api/v1/receipts/" + created.body.id;
+    expect((await receiver.get(receiptPath)).body).toMatchObject({
+      ...receipt,
+      received_by: person.id,
+      lines: [
+        { batch_number: "CL-1", unit_cost_centavos: 100 },
+        { batch_number: "CL-2" },
+        { batch_number: "CL-3" },
+      ],
+    });
+    const differentExpiry = await receive([
+      { ...line, batch_number: "ROLLED-BACK" },
+      { ...line, batch_number: "cl-1", expiry_date: "2099-02-01" },
+    ]);
+    expect(differentExpiry.status).toBe(409);
+    expect(differentExpiry.body.error.details).toEqual([
+      expect.objectContaining({ path: "lines.1.expiry_date" }),
+    ]);
+    expect(
+      (await receiver.get("/api/v1/items/" + item.id + "/batches")).body,
+    ).toHaveLength(3);
+    const repeated = await receive([
+      { ...line, batch_number: "cl-1", quantity: 1, unit_cost_centavos: 200 },
+    ]);
+    expect(repeated.status).toBe(201);
+    expect(repeated.body.lines[0]).toMatchObject({
+      batch_id: created.body.lines[0].batch_id,
+      unit_cost_centavos: 200,
+    });
+    const batch = (
+      await receiver.get("/api/v1/batches/" + repeated.body.lines[0].batch_id)
+    ).body;
+    expect(batch).toMatchObject({
+      batch_number: "CL-1",
+      on_hand: 3,
+      weighted_average_cost_centavos: 133,
+    });
+    expect(
+      (await receiver.get(receiptPath)).body.lines[0].unit_cost_centavos,
+    ).toBe(100);
+    expect((await receiver.get("/api/v1/items/" + item.id)).body).toMatchObject(
+      { on_hand: 7, status: "OK" },
+    );
+    const concurrent = await Promise.all([
+      receive([
+        { ...line, batch_number: "CL-2", quantity: 1, unit_cost_centavos: 400 },
+      ]),
+      receive([
+        { ...line, batch_number: "cl-2", quantity: 1, unit_cost_centavos: 400 },
+      ]),
+    ]);
+    expect(concurrent.map((response) => response.status)).toEqual([201, 201]);
+    expect(
+      (await receiver.get("/api/v1/batches/" + created.body.lines[1].batch_id))
+        .body,
+    ).toMatchObject({ on_hand: 4, weighted_average_cost_centavos: 250 });
+    for (const table of ["transactions", "receipts", "audit_log"]) {
+      await expect(
+        applicationDatabase.query(`DELETE FROM ${table} WHERE false`),
+      ).rejects.toMatchObject({
+        code: "42501",
+        message: expect.stringContaining("permission denied"),
+      });
+      await expect(
+        applicationDatabase.query(`UPDATE ${table} SET id = id WHERE false`),
+      ).rejects.toMatchObject({
+        code: "42501",
+        message: expect.stringContaining("permission denied"),
+      });
+      await expect(
+        database.query(`DELETE FROM ${table} WHERE false`),
+      ).rejects.toMatchObject({
+        code: "42501",
+        message: expect.stringContaining("append-only"),
+      });
+      await expect(
+        database.query(`UPDATE ${table} SET id = id WHERE false`),
+      ).rejects.toMatchObject({
+        code: "42501",
+        message: expect.stringContaining("append-only"),
+      });
+    }
+    await expect(
+      applicationDatabase.query(
+        "UPDATE batches SET expiry_date = DATE '2099-02-01' WHERE id=$1",
+        [created.body.lines[0].batch_id],
+      ),
+    ).rejects.toMatchObject({ code: "42501" });
+    await expect(
+      applicationDatabase.query(
+        `INSERT INTO transactions (txn_type, item_id, batch_id, qty_change, unit_cost_centavos, receipt_id, receipt_line, performed_by)
+       VALUES ('RECEIVE',$1,$2,1,100,$3,3,$4)`,
+        [item.id, created.body.lines[0].batch_id, created.body.id, person.id],
+      ),
+    ).rejects.toMatchObject({ code: "23514" });
+    expect(
+      (
+        await receiver
+          .patch("/api/v1/transactions/" + created.body.lines[0].transaction_id)
+          .set("X-CSRF-Token", csrf)
+          .send({ quantity: 100 })
+      ).status,
+    ).toBe(404);
   });
 });

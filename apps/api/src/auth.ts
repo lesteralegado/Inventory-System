@@ -9,6 +9,7 @@ import { permissionsFor } from "@clinic-inventory/shared";
 import { createUsers } from "./users.js";
 import { createLifecycleRoutes, userResponse } from "./lifecycle-routes.js";
 import { createCatalogRoutes } from "./catalog-routes.js";
+import { createReceivingRoutes } from "./receiving-routes.js";
 
 declare module "express-session" {
   interface SessionData {
@@ -36,7 +37,7 @@ export function createAuth(database: Pool, secret: string, secure: boolean) {
     res.set("Cache-Control", "no-store");
     next();
   });
-  router.use(express.json({ limit: "8kb" }));
+  router.use(express.json({ limit: "128kb" }));
   router.use(
     session({
       name: "sid",
@@ -181,8 +182,8 @@ export function createAuth(database: Pool, secret: string, secure: boolean) {
   });
   router.use(createLifecycleRoutes(database));
   router.use(createCatalogRoutes(database));
+  router.use(createReceivingRoutes(database));
   for (const [path, permission] of [
-    ["/receipts", "move"],
     ["/issues", "move"],
     ["/adjustments", "adjust"],
     ["/disposals", "adjust"],

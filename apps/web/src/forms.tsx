@@ -1,5 +1,14 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly fields: { path: string; message: string }[],
+  ) {
+    super(message);
+  }
+}
+
 export async function api<T>(
   path: string,
   method = "GET",
@@ -20,14 +29,15 @@ export async function api<T>(
   if (!response.ok) {
     const failure = await response.json();
     const { message, details } = failure.error;
-    const fields = Array.isArray(details)
+    const fields: ApiError["fields"] = Array.isArray(details) ? details : [];
+    const detailMessage = fields.length
       ? details
           .map((detail: { path: string; message: string }) =>
             detail.path ? `${detail.path}: ${detail.message}` : detail.message,
           )
           .join(" ")
       : "";
-    throw new Error(fields || message);
+    throw new ApiError(detailMessage || message, fields);
   }
   return response.status === 204 ? (undefined as T) : response.json();
 }

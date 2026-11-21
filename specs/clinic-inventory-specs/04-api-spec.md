@@ -115,6 +115,8 @@ Batches are created through receiving, not directly.
 
 Response `201`: receipt summary with created batch IDs and transaction IDs. All lines commit or none do. A confirmed Receipt and its RECEIVE transactions are immutable; corrections use transaction reversals.
 
+Receipts accept 1 to 50 lines. The date defaults to today in Asia/Manila. An expiry date is required for items that track expiry and must be today or later. Field-specific errors identify the zero-based line index (for example, `lines.2.expiry_date`).
+
 ## 9. Issuing
 
 | Method | Path | Role | Description |

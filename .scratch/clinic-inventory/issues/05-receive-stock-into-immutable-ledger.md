@@ -4,7 +4,7 @@
 
 **Blocked by:** 04: Build the clinic item catalog.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] A confirmed Receipt preserves its supplier, reference, received date, notes, actor, and linked RECEIVE transactions and can be reopened for its success/print view.
 - [ ] All receipt lines commit together or none do; invalid or past expiry data reports the failing line.

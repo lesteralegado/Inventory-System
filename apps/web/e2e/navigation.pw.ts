@@ -1,5 +1,112 @@
 import { expect, test } from "@playwright/test";
 
+test("staff review a delivery before saving and can reopen the receipt", async ({
+  page,
+}) => {
+  const receipt = {
+    id: "receipt-1",
+    received_on: "2025-04-30",
+    delivery_reference: "DR-1",
+    receiver_name: "Receiver",
+    supplier_name: null,
+    lines: [
+      {
+        transaction_id: "tx-1",
+        item_name: "Gloves",
+        batch_number: "G-1",
+        quantity: 3,
+        unit_cost_centavos: 1250,
+      },
+    ],
+  };
+  let submitted = false;
+  await page.route("**/api/v1/auth/me", (route) =>
+    route.fulfill({
+      json: {
+        full_name: "Receiver",
+        permissions: ["view", "move"],
+        privacy_acknowledged_at: "2025-04-30T00:00:00Z",
+      },
+    }),
+  );
+  await page.route(/\/api\/v1\/items\?/, (route) =>
+    route.fulfill({
+      json: {
+        data: [
+          { id: "gloves", name: "Gloves", sku: "GLV", has_expiry: false },
+          { id: "masks", name: "Masks", sku: "MSK", has_expiry: false },
+        ],
+      },
+    }),
+  );
+  await page.route(/\/api\/v1\/suppliers\?/, (route) =>
+    route.fulfill({ json: { data: [], meta: { total: 0, page_size: 100 } } }),
+  );
+  await page.route("**/api/v1/items/gloves/batches?*", (route) =>
+    route.fulfill({ json: [] }),
+  );
+  let finishMasksLookup = () => {};
+  const masksLookup = new Promise<void>((resolve) => {
+    finishMasksLookup = resolve;
+  });
+  await page.route("**/api/v1/items/masks/batches?*", async (route) => {
+    await masksLookup;
+    await route.fulfill({ json: [{ batch_number: "M-1", expiry_date: null }] });
+  });
+  await page.route("**/api/v1/receipts", (route) => {
+    expect(route.request().postDataJSON()).toMatchObject({
+      delivery_reference: "DR-1",
+      lines: [
+        {
+          item_id: "gloves",
+          batch_number: "G-1",
+          quantity: 3,
+          unit_cost_centavos: 1250,
+        },
+      ],
+    });
+    submitted = true;
+    return route.fulfill({ status: 201, json: receipt });
+  });
+  await page.route("**/api/v1/receipts/receipt-1", (route) =>
+    route.fulfill({ json: receipt }),
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "Receive", exact: true }).click();
+  await page.getByLabel("Delivery reference").fill("DR-1");
+  await page.getByLabel("Search for item").fill("Masks");
+  const masksRequested = page.waitForRequest((request) =>
+    request.url().includes("/items/masks/batches"),
+  );
+  await page.getByRole("button", { name: "Masks (MSK)" }).click();
+  await masksRequested;
+  await page.getByRole("button", { name: "Change item" }).click();
+  await page.getByLabel("Search for item").fill("Gloves");
+  await page.getByRole("button", { name: "Gloves (GLV)" }).click();
+  const masksResponse = page.waitForResponse((response) =>
+    response.url().includes("/items/masks/batches"),
+  );
+  finishMasksLookup();
+  await masksResponse;
+  await page.getByLabel("Batch number").fill("G-1");
+  await page.getByLabel("Quantity").fill("3");
+  await page.getByLabel("Unit cost (PHP)").fill("12.50");
+  await page.getByRole("button", { name: "Review receipt" }).click();
+  expect(submitted).toBe(false);
+  await expect(page.getByText("₱37.50", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Confirm receipt" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Receipt DR-1" }),
+  ).toBeVisible();
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "Receipt DR-1" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Print receipt" }),
+  ).toBeVisible();
+});
+
 test("a manager creates an item and finds it through the catalog", async ({
   page,
 }) => {
