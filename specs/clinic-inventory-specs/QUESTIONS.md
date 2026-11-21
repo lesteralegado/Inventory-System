@@ -42,6 +42,13 @@
 - Option chosen (temporary): Clients must include the reviewed batch IDs and quantities for a split. Reject a changed allocation and ask for a new review. Managers and administrators must explicitly select an expired batch and supply a reason.
 - Owner to confirm: Project maintainer.
 
+## 2026-11-21: Stock movement notes and attribution
+
+- Spec reference: FR-ADJ, API adjustment and disposal endpoints, and data model approvals.
+- Question: Does disposal for Other require a note, and who is recorded as performing an approved movement?
+- Option chosen (temporary): Require a note for Other on both movement types. Store the decision maker as the ledger performer for approved movements and retain the requester on the linked approval. Apply the distinct decision maker rule to rejections as well as approvals.
+- Owner to confirm: Project maintainer.
+
 Agents log unresolved ambiguities here. Format:
 
 ## YYYY-MM-DD: short title

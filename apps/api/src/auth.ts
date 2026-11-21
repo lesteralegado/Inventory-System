@@ -1,3 +1,4 @@
+import { createStockMovementRoutes } from "./stock-movement-routes.js";
 import { createOpeningStockRoutes } from "./opening-stock.js";
 import { createIssueRoutes } from "./issue-routes.js";
 import { createItemImportRoutes } from "./item-import.js";
@@ -191,17 +192,6 @@ export function createAuth(database: Pool, secret: string, secure: boolean) {
   router.use(createReceivingRoutes(database));
   router.use(createStockRoutes(database));
   router.use(createIssueRoutes(database));
-  for (const [path, permission] of [
-    ["/adjustments", "adjust"],
-    ["/disposals", "adjust"],
-  ] as const) {
-    router.post(path, (_req, res, next) => {
-      const allowed: readonly string[] = res.locals.permissions;
-      if (allowed.includes(permission)) return next();
-      res.status(403).json({
-        error: { code: "FORBIDDEN", message: "Insufficient permissions" },
-      });
-    });
-  }
+  router.use(createStockMovementRoutes(database));
   return router;
 }

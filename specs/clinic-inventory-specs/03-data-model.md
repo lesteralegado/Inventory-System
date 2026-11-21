@@ -110,7 +110,8 @@ Immutable ledger of all stock changes.
 | related_txn_id | uuid FK transactions NULL | Set for RETURN (points to ISSUE) and REVERSAL (points to original) |
 | receipt_id | uuid FK receipts NULL | Set on RECEIVE transactions created for a receipt |
 | receipt_line | int NULL | Zero-based position within the confirmed receipt, unique per receipt |
-| approval_id | uuid FK approvals NULL | Set when approval was required |
+| approval_id | uuid FK approvals NULL UNIQUE | Set when approval was required |
+| note | text NULL | Note supplied for an adjustment or disposal |
 | performed_by | uuid FK users NOT NULL | |
 | occurred_at | timestamptz NOT NULL default now() | Business date/time; may differ from created_at for backdated receipts |
 | created_at | timestamptz NOT NULL default now() | |
@@ -136,6 +137,7 @@ Rules:
 | reason | text NOT NULL | |
 | request_note | text NULL | |
 | decision_note | text NULL | |
+| requested_at | timestamptz NOT NULL default now() | |
 | decided_at | timestamptz NULL | |
 
 When a pending approval is approved, the service creates the transaction and links it via `approvals.id` on the transaction. The approval row is the only mutable part of this workflow.

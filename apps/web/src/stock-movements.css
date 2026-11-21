@@ -1,0 +1,51 @@
+﻿.movement-panel,
+.approvals-view {
+  overflow-wrap: anywhere;
+}
+
+.movement-panel,
+.movement-fields,
+.approval-requests li {
+  display: grid;
+  justify-items: start;
+  gap: 0.75rem;
+}
+
+.movement-fields,
+.approval-requests li {
+  padding: 1rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.75rem;
+  background: var(--surface);
+}
+
+.movement-fields .ops-field {
+  width: min(26rem, 100%);
+}
+
+.movement-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.movement-actions summary {
+  min-height: 44px;
+  align-content: center;
+  cursor: pointer;
+  padding-inline: 0.5rem;
+}
+
+.movement-error {
+  background: #fff1ed;
+  color: #832823;
+}
+
+.approval-requests {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

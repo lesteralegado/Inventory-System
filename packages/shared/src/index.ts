@@ -16,3 +16,17 @@ export const itemUnits = [
   "set",
   "other",
 ] as const;
+export const adjustmentReasons = [
+  "count correction",
+  "breakage",
+  "loss",
+  "theft",
+  "other",
+] as const;
+export const disposalReasons = [
+  "expired",
+  "damaged",
+  "recalled",
+  "contaminated",
+  "other",
+] as const;

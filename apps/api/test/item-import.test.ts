@@ -33,6 +33,7 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
       "0001_item_catalog",
       "0002_receiving",
       "0003_operational_stock",
+      "0004_stock_approvals",
     ]) {
       await database.query(
         await readFile(
@@ -522,5 +523,116 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
       [approved.body[0].id],
     );
     expect(audit.rows).toEqual([{ action: "ISSUE_OVERRIDE" }]);
+  });
+  it("applies small changes and requires another manager to decide large movements", async () => {
+    await database.query(
+      "INSERT INTO users (full_name,email,password_hash,role,privacy_acknowledged_at) VALUES ('Second manager','approver@example.test',$1,'MANAGER',now())",
+      [await hash(password)],
+    );
+    const signIn = async (email: string) => {
+      const agent = request.agent(app);
+      const login = await agent
+        .post("/api/v1/auth/login")
+        .send({ email, password })
+        .expect(200);
+      const csrf = (login.headers["set-cookie"] as unknown as string[])
+        .find((cookie) => cookie.startsWith("csrf="))!
+        .split(";")[0]!
+        .slice(5);
+      return {
+        agent,
+        post: (path: string) =>
+          agent.post("/api/v1" + path).set("X-CSRF-Token", csrf),
+      };
+    };
+    const requester = await signIn("import@example.test");
+    const reviewer = await signIn("approver@example.test");
+    const {
+      rows: [item],
+    } = await database.query(
+      "INSERT INTO items (sku,name,category_id,unit) SELECT 'ADJ-01','Adjustment fixture',id,'piece' FROM categories WHERE name='Medicines' RETURNING id",
+    );
+    const receipt = await requester
+      .post("/receipts")
+      .send({
+        lines: [
+          {
+            item_id: item!.id,
+            batch_number: "TEST",
+            expiry_date: "2099-01-01",
+            quantity: 100,
+            unit_cost_centavos: 375,
+          },
+        ],
+      })
+      .expect(201);
+    const batchId = receipt.body.lines[0].batch_id;
+    const balance = (onHand: number) =>
+      requester.agent
+        .get("/api/v1/batches/" + batchId)
+        .expect(200)
+        .expect(({ body }) => expect(body.on_hand).toBe(onHand));
+    const pending = await requester
+      .post("/disposals")
+      .send({ batch_id: batchId, quantity: 25, reason: "damaged" })
+      .expect(202);
+    expect(pending.body.status).toBe("PENDING");
+    const decision = "/approvals/" + pending.body.id;
+    await balance(100);
+    await requester
+      .post("/adjustments")
+      .send({ batch_id: batchId, qty_change: 3, reason: "count correction" })
+      .expect(201);
+    await balance(103);
+    await requester
+      .post(decision + "/approve")
+      .send({})
+      .expect(403);
+    const queue = await reviewer.agent
+      .get("/api/v1/approvals?status=PENDING")
+      .expect(200);
+    expect(queue.body).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: pending.body.id }),
+      ]),
+    );
+    const decisions = await Promise.all([
+      reviewer.post(decision + "/approve").send({}),
+      reviewer.post(decision + "/approve").send({}),
+    ]);
+    expect(decisions.map(({ status }) => status).sort()).toEqual([200, 409]);
+    const approved = decisions.find(({ status }) => status === 200)!;
+    expect(approved.body.transaction).toMatchObject({
+      approval_id: pending.body.id,
+      qty_change: -25,
+      unit_cost_centavos: 375,
+    });
+    await balance(78);
+    await reviewer
+      .post(decision + "/approve")
+      .send({})
+      .expect(409);
+    await requester
+      .post("/adjustments")
+      .send({ batch_id: batchId, qty_change: -79, reason: "loss" })
+      .expect(409);
+    const rejected = await requester
+      .post("/adjustments")
+      .send({
+        batch_id: batchId,
+        qty_change: 25,
+        reason: "other",
+        note: "Count was repeated",
+      })
+      .expect(202);
+    await reviewer
+      .post("/approvals/" + rejected.body.id + "/reject")
+      .send({ decision_note: " " })
+      .expect(400);
+    await reviewer
+      .post("/approvals/" + rejected.body.id + "/reject")
+      .send({ decision_note: "Recount first" })
+      .expect(200);
+    await balance(78);
   });
 });

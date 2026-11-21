@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { allReferences, ItemPanel, type ItemDetail } from "./catalog.js";
 import { ActionForm, api } from "./forms.js";
+import { MovementForm } from "./stock-movements.js";
 
 const alertLabels = {
   OUT: "Out of stock",
@@ -494,6 +495,7 @@ const loadEditReferences = () =>
 
 export function StockDetail({
   id,
+  canAdjust,
   close,
   editable,
   onUpdated,
@@ -501,6 +503,7 @@ export function StockDetail({
   onIssue,
 }: {
   id: string;
+  canAdjust: boolean;
   close: () => void;
   editable: boolean;
   onUpdated: () => void;
@@ -508,6 +511,10 @@ export function StockDetail({
   onIssue?: (item: ItemDetail) => void;
 }) {
   const result = useData("/items/" + encodeURIComponent(id), api<ItemDetail>);
+  const [applied, setApplied] = useState<{
+    itemId: string;
+    transactionId: string;
+  }>();
   const region = useRef<HTMLElement>(null);
   useEffect(() => {
     region.current?.focus();
@@ -519,10 +526,21 @@ export function StockDetail({
       tabIndex={-1}
       aria-label="Stock item details"
     >
+      {applied?.itemId === id && (
+        <p className="ops-message" role="status">
+          Movement recorded. Transaction {applied.transactionId}
+        </p>
+      )}
       {result.data ? (
         <StockItemPanel
           key={id}
           item={result.data}
+          canAdjust={canAdjust}
+          onMovementApplied={(transactionId) => {
+            setApplied({ itemId: id, transactionId });
+            result.retry();
+            onUpdated();
+          }}
           editable={editable}
           close={close}
           onReceive={onReceive}
@@ -544,6 +562,8 @@ export function StockDetail({
 
 function StockItemPanel({
   item,
+  canAdjust,
+  onMovementApplied,
   editable,
   close,
   refresh,
@@ -551,6 +571,8 @@ function StockItemPanel({
   onIssue,
 }: {
   item: ItemDetail;
+  canAdjust: boolean;
+  onMovementApplied: (transactionId: string) => void;
   editable: boolean;
   close: () => void;
   refresh: () => void;
@@ -574,6 +596,9 @@ function StockItemPanel({
       )}
       {editable && !refs.data && (
         <Wait {...refs} label="item editing options" />
+      )}
+      {item.is_active && canAdjust && (
+        <MovementForm batches={item.batches} onApplied={onMovementApplied} />
       )}
       <ItemPanel
         item={item}

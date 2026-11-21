@@ -13,6 +13,11 @@ import { Catalog } from "./catalog.js";
 import { api } from "./forms.js";
 import "./operations.css";
 
+const Approvals = lazy(() =>
+  import("./stock-movements.js").then(({ Approvals }) => ({
+    default: Approvals,
+  })),
+);
 const ItemImport = lazy(() => import("./item-import.js"));
 const IssueStock = lazy(() => import("./issue.js"));
 const Receiving = lazy(() => import("./receiving.js"));
@@ -44,6 +49,7 @@ type View =
   | "issue"
   | "settings"
   | "import"
+  | "approvals"
   | "account";
 type AlertFilter = Parameters<typeof Alerts>[0]["initialType"];
 
@@ -218,6 +224,9 @@ function Inventory() {
                           ]
                         : []),
                       ["catalog", "Catalog"],
+                      ...(user.permissions.includes("adjust")
+                        ? [["approvals", "Approvals"]]
+                        : []),
                       ...(user.permissions.includes("import")
                         ? [["import", "Import items"]]
                         : []),
@@ -240,6 +249,7 @@ function Inventory() {
                     {itemId ? (
                       <StockDetail
                         id={itemId}
+                        canAdjust={user.permissions.includes("adjust")}
                         close={closeItem}
                         editable={user.permissions.includes("catalog")}
                         onUpdated={() =>
@@ -305,6 +315,9 @@ function Inventory() {
                       ) : view === "import" &&
                         user.permissions.includes("import") ? (
                         <ItemImport />
+                      ) : view === "approvals" &&
+                        user.permissions.includes("adjust") ? (
+                        <Approvals userId={user.id} />
                       ) : view === "stock" ? (
                         <StockList openItem={openItem} />
                       ) : view === "alerts" ? (

@@ -139,11 +139,11 @@ Clients must submit `expected_allocation: [{ batch_id, take }]` for multi-batch 
 
 | Method | Path | Role | Description |
 |--------|------|------|-------------|
-| POST | /adjustments | ADMIN, MANAGER | Body: `{ batch_id, qty_change, reason, note? }`. If the approval threshold is exceeded and the requester is MANAGER, returns `202` with `status: PENDING` and an approval ID. ADMIN may also be subject to threshold; same rule applies. |
+| POST | /adjustments | ADMIN, MANAGER | Body: `{ batch_id, qty_change, reason, note? }`. Returns `201` with the transaction or `202` with the approval, including its `id` and `status: PENDING`. The same threshold applies to both roles. |
 | POST | /disposals | ADMIN, MANAGER | Body: `{ batch_id, quantity, reason, note? }`. Same approval logic. |
-| GET | /approvals | ADMIN, MANAGER | Query: `status` |
-| POST | /approvals/:id/approve | ADMIN, MANAGER | Fails with FORBIDDEN if the approver is the requester. |
-| POST | /approvals/:id/reject | ADMIN, MANAGER | Body: `{ decision_note }` |
+| GET | /approvals | ADMIN, MANAGER | Query: `status` defaults to PENDING. Returns an array of approvals with requester, item, and batch display fields. |
+| POST | /approvals/:id/approve | ADMIN, MANAGER | Returns `200` with the decided approval and its transaction. Returns `403` for the requester and `409` if already decided or stock cannot cover the movement. |
+| POST | /approvals/:id/reject | ADMIN, MANAGER | Body: `{ decision_note }` required. Returns `200` with the decided approval. Returns `403` for the requester and `409` if already decided. |
 
 Reversals (correcting a wrong transaction): `POST /transactions/:id/reverse` with body `{ reason }`, ADMIN or MANAGER only. Creates a REVERSAL transaction. A transaction may have only one direct reversal; a reversal may itself be reversed. Reject a stock-reducing reversal if it would make batch on-hand negative.
 
