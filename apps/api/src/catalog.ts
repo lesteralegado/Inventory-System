@@ -14,12 +14,12 @@ export interface CatalogQuery {
   include_inactive?: boolean;
 }
 
-const itemSource = `
+export const itemSource = `
   SELECT i.*, c.name AS category_name, s.name AS storage_location_name,
     stock.on_hand::float8 AS on_hand, stock.batch_count::float8 AS batch_count,
     stock.nearest_expiry::text AS nearest_expiry,
-    CASE WHEN stock.on_hand <= 0 THEN 'OUT'
-         WHEN stock.on_hand <= i.reorder_level THEN 'LOW' ELSE 'OK' END AS status
+    CASE WHEN stock.on_hand = 0 THEN 'OUT'
+         WHEN stock.on_hand > 0 AND stock.on_hand <= i.reorder_level THEN 'LOW' ELSE 'OK' END AS status
   FROM items i
   JOIN categories c ON c.id = i.category_id
   LEFT JOIN storage_locations s ON s.id = i.storage_location_id

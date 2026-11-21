@@ -39,7 +39,9 @@ interface Item {
   status: "OK" | "LOW" | "OUT";
 }
 
-interface ItemDetail extends Item {
+export interface ItemDetail extends Item {
+  batch_count: number;
+  nearest_expiry: string | null;
   batches: {
     id: string;
     batch_number: string;
@@ -68,7 +70,7 @@ const references = {
 type ReferencePath = keyof typeof references;
 type CatalogTab = "items" | ReferencePath;
 
-async function allReferences(path: ReferencePath) {
+export async function allReferences(path: ReferencePath) {
   const records: Reference[] = [];
   for (let page = 1; ; page++) {
     const result = await api<Page<Reference>>(
@@ -578,7 +580,7 @@ function IdentityField({
   );
 }
 
-function ItemPanel({
+export function ItemPanel({
   item,
   editable,
   categories,
@@ -616,6 +618,13 @@ function ItemPanel({
         <dd>{item.storage_location_name || "None"}</dd>
         <dt>On hand</dt>
         <dd>{item.on_hand}</dd>
+        <dt>Batches with stock</dt>
+        <dd>
+          {item.batch_count ??
+            batches.filter((batch) => batch.on_hand > 0).length}
+        </dd>
+        <dt>Nearest expiry</dt>
+        <dd>{item.nearest_expiry || "None"}</dd>
         <dt>Reorder level</dt>
         <dd>{item.reorder_level}</dd>
         <dt>Status</dt>

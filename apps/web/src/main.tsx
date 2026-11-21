@@ -1,18 +1,103 @@
-import { lazy, Suspense, useEffect, useState, type FormEvent } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type FormEvent,
+} from "react";
 import { createRoot } from "react-dom/client";
 import { AccountSettings, FirstLogin, type ClinicUser } from "./accounts.js";
 import { Catalog } from "./catalog.js";
+import { api } from "./forms.js";
+import "./operations.css";
+
 const Receiving = lazy(() => import("./receiving.js"));
+const Alerts = lazy(() =>
+  import("./operations.js").then(({ Alerts }) => ({ default: Alerts })),
+);
+const ClinicSettings = lazy(() =>
+  import("./operations.js").then(({ ClinicSettings }) => ({
+    default: ClinicSettings,
+  })),
+);
+const Dashboard = lazy(() =>
+  import("./operations.js").then(({ Dashboard }) => ({ default: Dashboard })),
+);
+const StockDetail = lazy(() =>
+  import("./operations.js").then(({ StockDetail }) => ({
+    default: StockDetail,
+  })),
+);
+const StockList = lazy(() =>
+  import("./operations.js").then(({ StockList }) => ({ default: StockList })),
+);
+type View =
+  | "dashboard"
+  | "stock"
+  | "alerts"
+  | "catalog"
+  | "receive"
+  | "settings"
+  | "account";
+type AlertFilter = Parameters<typeof Alerts>[0]["initialType"];
 
 function Inventory() {
   const [user, setUser] = useState<ClinicUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [showCatalog, setShowCatalog] = useState(false);
+  const [clinicName, setClinicName] = useState("");
+  const [alertType, setAlertType] = useState<AlertFilter>("");
+  const [itemId, setItemId] = useState<string>();
+  const [stockRevision, setStockRevision] = useState(0);
+  const [receiveChoice, setReceiveChoice] =
+    useState<ComponentProps<typeof Receiving>["initialChoice"]>();
+  const itemTrigger = useRef<HTMLElement | null>(null);
   const [receiptId, setReceiptId] = useState(() =>
     new URLSearchParams(window.location.search).get("receipt"),
   );
-  const [showReceiving, setShowReceiving] = useState(Boolean(receiptId));
+  const [view, setView] = useState<View>(receiptId ? "receive" : "dashboard");
+  const signedIn = Boolean(
+    user && !user.must_change_password && user.privacy_acknowledged_at,
+  );
+  useEffect(() => {
+    if (!signedIn) return;
+    let active = true;
+    void api<{ clinic_name: string }>("/settings").then(
+      (settings) => {
+        if (active) setClinicName(settings.clinic_name);
+      },
+      () => {},
+    );
+    return () => {
+      active = false;
+    };
+  }, [signedIn]);
+  function navigate(next: View) {
+    if (next !== "receive" && receiptId) showReceipt(null);
+    if (next === "alerts") setAlertType("");
+    setReceiveChoice(undefined);
+    setItemId(undefined);
+    setView(next);
+  }
+  function openItem(id: string) {
+    itemTrigger.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    setItemId(id);
+  }
+  function closeItem() {
+    setItemId(undefined);
+    requestAnimationFrame(() => {
+      if (itemTrigger.current?.isConnected) itemTrigger.current.focus();
+      else
+        document
+          .querySelector<HTMLElement>(".inventory-nav [aria-current]")
+          ?.focus();
+    });
+  }
   function showReceipt(id: string | null) {
     const url = new URL(window.location.href);
     if (id) url.searchParams.set("receipt", id);
@@ -75,8 +160,8 @@ function Inventory() {
       if (!response.ok && response.status !== 401)
         throw new Error("Logout failed");
       setUser(null);
-      setShowCatalog(false);
-      setShowReceiving(false);
+      setClinicName("");
+      navigate("dashboard");
       showReceipt(null);
       setError("");
     } catch {
@@ -85,81 +170,152 @@ function Inventory() {
   }
 
   return (
-    <main>
-      <h1>Clinic Inventory</h1>
-      {error && <p role="alert">{error}</p>}
-      {user ? (
-        <>
-          {user.must_change_password || !user.privacy_acknowledged_at ? (
-            <FirstLogin user={user} onChange={setUser} />
-          ) : (
-            <>
-              <h2>Dashboard</h2>
-              <p>{user.full_name}</p>
-              <nav aria-label="Inventory">
-                <button
-                  aria-pressed={showCatalog}
-                  onClick={() => {
-                    setShowReceiving(false);
-                    showReceipt(null);
-                    setShowCatalog((value) => !value);
-                  }}
-                >
-                  Catalog
-                </button>
-                {user.permissions.includes("move") && (
-                  <>
+    <div className={signedIn ? "inventory-app" : undefined}>
+      <header className={signedIn ? "inventory-header" : undefined}>
+        <h1>{signedIn && clinicName ? clinicName : "Clinic Inventory"}</h1>
+        {signedIn && user && (
+          <div className="inventory-account">
+            <button
+              onClick={() => navigate("account")}
+              aria-current={view === "account" ? "page" : undefined}
+            >
+              {user.full_name}
+              <span>My profile</span>
+            </button>
+            <button onClick={() => void signOut()}>Sign out</button>
+          </div>
+        )}
+      </header>
+      <main className={signedIn ? "inventory-main" : undefined}>
+        {error && <p role="alert">{error}</p>}
+        {user ? (
+          <>
+            {user.must_change_password || !user.privacy_acknowledged_at ? (
+              <FirstLogin user={user} onChange={setUser} />
+            ) : (
+              <>
+                <nav aria-label="Inventory" className="inventory-nav">
+                  {(
+                    [
+                      ["dashboard", "Dashboard"],
+                      ["stock", "Stock"],
+                      ["alerts", "Alerts"],
+                      ...(user.permissions.includes("move")
+                        ? [["receive", "Receive"]]
+                        : []),
+                      ["catalog", "Catalog"],
+                      ...(user.role === "ADMIN"
+                        ? [["settings", "Settings"]]
+                        : []),
+                    ] as [View, string][]
+                  ).map(([key, label]) => (
                     <button
-                      aria-pressed={showReceiving}
-                      onClick={() => {
-                        setShowCatalog(false);
-                        if (showReceiving) showReceipt(null);
-                        setShowReceiving((value) => !value);
-                      }}
+                      key={key}
+                      aria-current={view === key ? "page" : undefined}
+                      onClick={() => navigate(key)}
                     >
-                      Receive
-                    </button>{" "}
-                    <span>Issue</span>
-                  </>
-                )}
-                {user.permissions.includes("adjust") && <span>Adjust</span>}
-              </nav>
-              {showReceiving ? (
-                <Suspense fallback={<p role="status">Loading receiving…</p>}>
-                  <Receiving
-                    receiptId={receiptId}
-                    onReceipt={showReceipt}
-                    canReceive={user.permissions.includes("move")}
-                  />
-                </Suspense>
-              ) : showCatalog ? (
-                <Catalog editable={user.permissions.includes("catalog")} />
-              ) : (
-                <AccountSettings user={user} onChange={setUser} />
-              )}
-            </>
-          )}
-          <button onClick={() => void signOut()}>Sign out</button>
-        </>
-      ) : (
-        <form onSubmit={signIn}>
-          <label>
-            Email{" "}
-            <input name="email" type="email" autoComplete="username" required />
-          </label>
-          <label>
-            Password{" "}
-            <input
-              name="password"
-              type="password"
-              autoComplete="current-password"
-              required
-            />
-          </label>
-          <button disabled={loading}>Sign in</button>
-        </form>
-      )}
-    </main>
+                      {label}
+                    </button>
+                  ))}
+                </nav>
+                <div className="inventory-content">
+                  <Suspense fallback={<p role="status">Loading inventory…</p>}>
+                    {itemId ? (
+                      <StockDetail
+                        id={itemId}
+                        close={closeItem}
+                        editable={user.permissions.includes("catalog")}
+                        onUpdated={() =>
+                          setStockRevision((revision) => revision + 1)
+                        }
+                        onReceive={
+                          user.permissions.includes("move")
+                            ? (item) => {
+                                navigate("receive");
+                                setReceiveChoice({
+                                  item,
+                                  batches: item.batches,
+                                });
+                              }
+                            : undefined
+                        }
+                      />
+                    ) : null}
+                    <div hidden={Boolean(itemId)} key={stockRevision}>
+                      {view === "receive" ? (
+                        <Suspense
+                          fallback={<p role="status">Loading receiving…</p>}
+                        >
+                          <Receiving
+                            receiptId={receiptId}
+                            onReceipt={(id) => {
+                              if (id) setReceiveChoice(undefined);
+                              showReceipt(id);
+                            }}
+                            canReceive={user.permissions.includes("move")}
+                            initialChoice={receiveChoice}
+                          />
+                        </Suspense>
+                      ) : view === "catalog" ? (
+                        <Catalog
+                          editable={user.permissions.includes("catalog")}
+                        />
+                      ) : view === "stock" ? (
+                        <StockList openItem={openItem} />
+                      ) : view === "alerts" ? (
+                        <Alerts initialType={alertType} openItem={openItem} />
+                      ) : view === "settings" && user.role === "ADMIN" ? (
+                        <ClinicSettings onSaved={setClinicName} />
+                      ) : view === "account" ? (
+                        <AccountSettings user={user} onChange={setUser} />
+                      ) : (
+                        <Dashboard
+                          openItem={openItem}
+                          openReceive={
+                            user.permissions.includes("move")
+                              ? () => navigate("receive")
+                              : undefined
+                          }
+                          openAlerts={(type) => {
+                            setAlertType(type);
+                            setView("alerts");
+                          }}
+                        />
+                      )}
+                    </div>
+                  </Suspense>
+                </div>
+              </>
+            )}
+            {!signedIn && (
+              <button onClick={() => void signOut()}>Sign out</button>
+            )}
+          </>
+        ) : (
+          <form onSubmit={signIn}>
+            <label>
+              Email{" "}
+              <input
+                name="email"
+                type="email"
+                autoComplete="username"
+                required
+              />
+            </label>
+            <label>
+              Password{" "}
+              <input
+                name="password"
+                type="password"
+                autoComplete="current-password"
+                required
+              />
+            </label>
+            <button disabled={loading}>Sign in</button>
+          </form>
+        )}
+      </main>
+    </div>
   );
 }
 

@@ -4,11 +4,19 @@
 
 **Blocked by:** 05: Receive stock into the immutable ledger.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Stock lists and item details show ledger-derived on-hand quantities, batch counts, nearest expiry, location, and OK/LOW/OUT status.
-- [ ] Alert filters cover LOW, OUT, NEAR_EXPIRY, and EXPIRED_WITH_STOCK using the configured alert window.
-- [ ] Dashboard counts match alert results and include the 10 highest-severity active alerts and last 10 transactions.
-- [ ] ADMIN can update clinic, DPO, expiry-window, and adjustment-threshold settings with auditing.
-- [ ] AC-STK-01 through AC-STK-03 pass.
+- [x] Stock lists and item details show ledger-derived on-hand quantities, batch counts, nearest expiry, location, and OK/LOW/OUT status.
+- [x] Alert filters cover LOW, OUT, NEAR_EXPIRY, and EXPIRED_WITH_STOCK using the configured alert window.
+- [x] Dashboard counts match alert results and include the 10 highest-severity active alerts and last 10 transactions.
+- [x] ADMIN can update clinic, DPO, expiry-window, and adjustment-threshold settings with auditing.
+- [x] AC-STK-01 through AC-STK-03 pass.
+
+## Answer
+
+Stock and alerts use the transaction-backed views. The dashboard counts and
+top alerts come from the same query, and clinic settings changes record the
+actor and previous and updated values in the audit log. PostgreSQL-backed
+HTTP tests cover the stock and expiry acceptance criteria. Chromium covers
+the dashboard, filtered alerts, batch details, and handoff to receiving.
 

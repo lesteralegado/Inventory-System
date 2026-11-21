@@ -14,6 +14,13 @@
 - Option chosen (temporary): Managers and administrators can delete an unused category after confirming. Suppliers, locations, and items use deactivation. Lookup returns a conflict when two active items match the same code and asks staff to find the item by name.
 - Owner to confirm: Project maintainer.
 
+## 2026-11-21: Dashboard alert severity
+
+- Spec reference: UI section 3.2 and API section 7.
+- Question: How should the dashboard rank different alert types, and does a batch expiring today count as expired?
+- Option chosen (temporary): Rank expired batches with stock first, then out-of-stock items, low-stock items, and near-expiry batches. Within an expiry group, show the earliest expiry first. A batch expiring today in Asia/Manila counts as near expiry.
+- Owner to confirm: Project maintainer.
+
 Agents log unresolved ambiguities here. Format:
 
 ## YYYY-MM-DD: short title

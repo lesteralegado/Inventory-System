@@ -1,5 +1,115 @@
 import { expect, test } from "@playwright/test";
 
+test.beforeEach(async ({ page }) => {
+  await page.route("**/api/v1/settings", (route) =>
+    route.fulfill({ json: { clinic_name: "Clinic Inventory" } }),
+  );
+  await page.route("**/api/v1/dashboard", (route) =>
+    route.fulfill({
+      json: {
+        near_expiry_days: 90,
+        counts: { OUT: 0, LOW: 0, NEAR_EXPIRY: 0, EXPIRED_WITH_STOCK: 0 },
+        alerts: [],
+        transactions: [],
+      },
+    }),
+  );
+});
+
+test("staff open stock alerts from the dashboard and inspect a batch on a phone", async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  const alert = {
+    type: "LOW",
+    item_id: "gloves",
+    name: "Gloves",
+    sku: "G-1",
+    on_hand: 8,
+    batch_id: null,
+    batch_number: null,
+    expiry_date: null,
+  };
+  await page.route("**/api/v1/auth/me", (route) =>
+    route.fulfill({
+      json: {
+        full_name: "Stock clerk",
+        role: "STAFF",
+        permissions: ["view", "move"],
+        privacy_acknowledged_at: "2026-01-01",
+      },
+    }),
+  );
+  await page.route("**/api/v1/dashboard", (route) =>
+    route.fulfill({
+      json: {
+        clinic_name: "Demo Clinic",
+        near_expiry_days: 90,
+        counts: { OUT: 0, LOW: 1, NEAR_EXPIRY: 0, EXPIRED_WITH_STOCK: 0 },
+        alerts: [alert],
+        transactions: [],
+      },
+    }),
+  );
+  await page.route("**/api/v1/settings", (route) =>
+    route.fulfill({ json: { clinic_name: "Demo Clinic" } }),
+  );
+  await page.route("**/api/v1/alerts?*", (route) =>
+    route.fulfill({
+      json: { data: [alert], meta: { page: 1, page_size: 25, total: 1 } },
+    }),
+  );
+  await page.route("**/api/v1/items/gloves", (route) =>
+    route.fulfill({
+      json: {
+        id: "gloves",
+        name: "Gloves",
+        sku: "G-1",
+        is_active: true,
+        on_hand: 8,
+        batch_count: 1,
+        nearest_expiry: "2027-01-15",
+        reorder_level: 10,
+        status: "LOW",
+        batches: [
+          {
+            id: "batch",
+            batch_number: "G-2027",
+            on_hand: 8,
+            expiry_date: "2027-01-15",
+            weighted_average_cost_centavos: 1200,
+            receipt_history: [],
+          },
+        ],
+        transactions: [],
+      },
+    }),
+  );
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { name: "Demo Clinic" }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Low stock 1" })).toBeVisible();
+  await page.screenshot({ path: info.outputPath("dashboard-phone.png") });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.screenshot({ path: info.outputPath("dashboard-desktop.png") });
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.getByRole("button", { name: "Low stock 1" }).click();
+  await expect(page.getByLabel("Alert type")).toHaveValue("LOW");
+  await page.getByRole("button", { name: "Gloves" }).click();
+  await expect(page.getByText(/G-2027.*8 on hand/)).toBeVisible();
+  expect(
+    await page.locator("body").evaluate((body) => body.scrollWidth),
+  ).toBeLessThanOrEqual(360);
+  await page.route("**/api/v1/suppliers?*", (route) =>
+    route.fulfill({
+      json: { data: [], meta: { page: 1, page_size: 100, total: 0 } },
+    }),
+  );
+  await page.getByRole("button", { name: "Receive this item" }).click();
+  await expect(page.getByText("Gloves (G-1)")).toBeVisible();
+});
+
 test("staff review a delivery before saving and can reopen the receipt", async ({
   page,
 }) => {

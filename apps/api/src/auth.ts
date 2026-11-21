@@ -10,6 +10,7 @@ import { createUsers } from "./users.js";
 import { createLifecycleRoutes, userResponse } from "./lifecycle-routes.js";
 import { createCatalogRoutes } from "./catalog-routes.js";
 import { createReceivingRoutes } from "./receiving-routes.js";
+import { createStockRoutes } from "./stock-routes.js";
 
 declare module "express-session" {
   interface SessionData {
@@ -183,6 +184,7 @@ export function createAuth(database: Pool, secret: string, secure: boolean) {
   router.use(createLifecycleRoutes(database));
   router.use(createCatalogRoutes(database));
   router.use(createReceivingRoutes(database));
+  router.use(createStockRoutes(database));
   for (const [path, permission] of [
     ["/issues", "move"],
     ["/adjustments", "adjust"],

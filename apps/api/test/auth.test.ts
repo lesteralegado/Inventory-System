@@ -56,6 +56,12 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
       ),
     );
     await database.query(
+      await readFile(
+        new URL("../drizzle/0003_operational_stock.sql", import.meta.url),
+        "utf8",
+      ),
+    );
+    await database.query(
       "INSERT INTO settings (id, clinic_name, dpo_name, dpo_email) VALUES (1, 'Test clinic', 'Clinic DPO', 'dpo@example.test')",
     );
     for (const email of ["viewer@example.test", "lock@example.test"]) {
@@ -512,6 +518,145 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
     await expect(database.query("DELETE FROM audit_log")).rejects.toMatchObject(
       { code: "42501" },
     );
+  });
+
+  it("shows ledger stock and matching dashboard alerts as the expiry window changes", async () => {
+    const stockApp = createApp({
+      checkDatabase: async () => true,
+      auth: {
+        database: applicationDatabase,
+        secret: randomUUID(),
+        secure: false,
+      },
+    });
+    const agent = request.agent(stockApp);
+    await database.query(
+      "INSERT INTO users (full_name,email,password_hash,role) VALUES ('Stock admin','stock-admin@example.test',$1,'ADMIN')",
+      [await hash(password)],
+    );
+    const item = (
+      await database.query(
+        "INSERT INTO items (sku,name,category_id,unit,reorder_level) SELECT 'STK-8','Stock fixture',id,'piece',10 FROM categories WHERE name='Medicines' RETURNING id",
+      )
+    ).rows[0];
+    const { expiry } = (
+      await database.query(
+        "SELECT ((now() AT TIME ZONE 'Asia/Manila')::date + 60)::text AS expiry",
+      )
+    ).rows[0];
+    const login = await agent
+      .post("/api/v1/auth/login")
+      .send({ email: "stock-admin@example.test", password });
+    expect(login.status).toBe(200);
+    const csrf = (login.headers["set-cookie"] as unknown as string[])
+      .find((value) => value.startsWith("csrf="))!
+      .split(";")[0]!
+      .slice(5);
+    await agent
+      .post("/api/v1/receipts")
+      .set("X-CSRF-Token", csrf)
+      .send({
+        lines: [
+          {
+            item_id: item.id,
+            batch_number: "STK-60",
+            expiry_date: expiry,
+            quantity: 8,
+            unit_cost_centavos: 100,
+          },
+        ],
+      })
+      .expect(201);
+    const stock = await agent.get("/api/v1/stock?q=STK-8").expect(200);
+    expect(stock.body.data).toEqual([
+      expect.objectContaining({
+        item_id: item.id,
+        on_hand: 8,
+        status: "LOW",
+        batch_count: 1,
+        nearest_expiry: expiry,
+      }),
+    ]);
+    const batches = await agent
+      .get("/api/v1/stock/batches?expired=false&expiring_within_days=60")
+      .expect(200);
+    expect(batches.body.data).toContainEqual(
+      expect.objectContaining({
+        item_id: item.id,
+        on_hand: 8,
+        expiry_date: expiry,
+      }),
+    );
+    const dashboard = (await agent.get("/api/v1/dashboard").expect(200)).body;
+    for (const type of ["LOW", "OUT", "NEAR_EXPIRY", "EXPIRED_WITH_STOCK"]) {
+      const alerts = (
+        await agent.get(`/api/v1/alerts?type=${type}`).expect(200)
+      ).body;
+      expect(dashboard.counts[type]).toBe(alerts.meta.total);
+    }
+    expect(dashboard.alerts).toContainEqual(
+      expect.objectContaining({ type: "NEAR_EXPIRY", item_id: item.id }),
+    );
+    expect(dashboard.transactions[0]).toMatchObject({
+      item_id: item.id,
+      txn_type: "RECEIVE",
+      qty_change: 8,
+    });
+    await agent
+      .patch("/api/v1/settings")
+      .set("X-CSRF-Token", csrf)
+      .send({ near_expiry_days: 30 })
+      .expect(200);
+    const updated = (
+      await agent.get("/api/v1/alerts?type=NEAR_EXPIRY").expect(200)
+    ).body;
+    expect(updated.data).not.toContainEqual(
+      expect.objectContaining({ item_id: item.id }),
+    );
+    const settings = await agent.get("/api/v1/settings").expect(200);
+    expect(settings.body).toMatchObject({
+      near_expiry_days: 30,
+      currency: "PHP",
+    });
+    await agent
+      .patch("/api/v1/settings")
+      .set("X-CSRF-Token", csrf)
+      .send({ currency: "USD" })
+      .expect(400);
+    const viewer = request.agent(stockApp);
+    const viewerLogin = await viewer
+      .post("/api/v1/auth/login")
+      .send({ email: "viewer@example.test", password })
+      .expect(200);
+    const viewerCsrf = (
+      viewerLogin.headers["set-cookie"] as unknown as string[]
+    )
+      .find((value) => value.startsWith("csrf="))!
+      .split(";")[0]!
+      .slice(5);
+    await viewer
+      .patch("/api/v1/settings")
+      .set("X-CSRF-Token", viewerCsrf)
+      .send({ near_expiry_days: 90 })
+      .expect(403);
+    await agent
+      .post("/api/v1/items/" + item.id + "/deactivate")
+      .set("X-CSRF-Token", csrf)
+      .send({})
+      .expect(200);
+    await agent
+      .patch("/api/v1/settings")
+      .set("X-CSRF-Token", csrf)
+      .send({ near_expiry_days: 90 })
+      .expect(200);
+    const inactiveAlerts = await agent
+      .get("/api/v1/alerts?type=NEAR_EXPIRY")
+      .expect(200);
+    expect(inactiveAlerts.body.data).toContainEqual(
+      expect.objectContaining({ item_id: item.id }),
+    );
+    const inactiveStock = await agent.get("/api/v1/stock?q=STK-8").expect(200);
+    expect(inactiveStock.body.data).toEqual([]);
   });
 
   it("receives all lines atomically, reuses batches, and keeps original unit costs", async () => {

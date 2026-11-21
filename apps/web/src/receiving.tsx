@@ -86,10 +86,12 @@ export default function Receiving({
   receiptId,
   onReceipt,
   canReceive,
+  initialChoice,
 }: {
   receiptId: string | null;
   onReceipt: (id: string | null) => void;
   canReceive: boolean;
+  initialChoice?: LineChoice;
 }) {
   const [receipt, setReceipt] = useState<SavedReceipt>();
   const [error, setError] = useState<{ id: string; message: string }>();
@@ -143,6 +145,7 @@ export default function Receiving({
   if (!canReceive) return null;
   return (
     <ReceiptForm
+      initialChoice={initialChoice}
       onSaved={(saved) => {
         setReceipt(saved);
         onReceipt(saved.id);
@@ -153,14 +156,16 @@ export default function Receiving({
 
 function ReceiptForm({
   onSaved,
+  initialChoice,
 }: {
   onSaved: (receipt: SavedReceipt) => void;
+  initialChoice?: LineChoice;
 }) {
   const [lineKeys, setLineKeys] = useState([1]);
   const [nextKey, setNextKey] = useState(2);
   const [choices, setChoices] = useState<
     Record<number, LineChoice | undefined>
-  >({});
+  >(() => ({ 1: initialChoice }));
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [supplierError, setSupplierError] = useState("");
   const [draft, setDraft] = useState<ReceiptDraft>();
@@ -313,6 +318,7 @@ function ReceiptForm({
             errors={errors.filter((error) =>
               error.path.startsWith(`lines.${index}.`),
             )}
+            initialChoice={key === 1 ? initialChoice : undefined}
             onChoice={(choice) =>
               setChoices((previous) => ({ ...previous, [key]: choice }))
             }
@@ -410,22 +416,26 @@ function ReceivingLine({
   errors,
   onChoice,
   remove,
+  initialChoice,
 }: {
   lineKey: number;
   index: number;
   errors: ApiError["fields"];
   onChoice: (choice: LineChoice | undefined) => void;
   remove?: () => void;
+  initialChoice?: LineChoice;
 }) {
   const listId = useId();
   const [search, setSearch] = useState("");
-  const [selected, setSelected] = useState<ItemOption>();
+  const [selected, setSelected] = useState(initialChoice?.item);
   const selection = useRef(0);
   const [options, setOptions] = useState<{
     query: string;
     data: ItemOption[];
   }>();
-  const [batches, setBatches] = useState<BatchOption[]>([]);
+  const [batches, setBatches] = useState<BatchOption[]>(
+    initialChoice?.batches ?? [],
+  );
   const [batchNumber, setBatchNumber] = useState("");
   const [expiry, setExpiry] = useState("");
   const [error, setError] = useState("");

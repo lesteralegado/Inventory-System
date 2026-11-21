@@ -146,9 +146,9 @@ Reversals (correcting a wrong transaction): `POST /transactions/:id/reverse` wit
 
 | Method | Path | Role | Description |
 |--------|------|------|-------------|
-| GET | /stock | any | Query: `status`, `category_id`, `q`. Returns item-level stock. |
+| GET | /stock | any | Query: `status`, `category_id`, `storage_location_id`, `q`. Returns paginated active items with ledger-derived on-hand, in-stock batch count, and nearest expiry. |
 | GET | /stock/batches | any | Query: `expiring_within_days`, `expired`, `with_stock` |
-| GET | /alerts | any | Query: `type` (LOW, OUT, NEAR_EXPIRY, EXPIRED_WITH_STOCK) |
+| GET | /alerts | any | Query: `type` (LOW, OUT, NEAR_EXPIRY, EXPIRED_WITH_STOCK). Returns paginated active alerts. Expiry alerts require positive batch stock. |
 | GET | /dashboard | any | Counts for OUT, LOW, NEAR_EXPIRY, and EXPIRED_WITH_STOCK; the 10 highest-severity active alerts; and the last 10 transactions |
 
 ## 13. Transactions
@@ -191,7 +191,7 @@ Uploaded import files are stored for 24 hours and then deleted.
 | Method | Path | Role | Description |
 |--------|------|------|-------------|
 | GET | /settings | any | |
-| PATCH | /settings | ADMIN | Update allowed fields, including `dpo_name` and `dpo_email` |
+| PATCH | /settings | ADMIN | Update `clinic_name`, `near_expiry_days`, `adjustment_approval_units`, `adjustment_approval_percent`, `dpo_name`, or `dpo_email`. Currency is fixed to PHP. Updates append an audit entry. |
 
 ## 17. Health
 

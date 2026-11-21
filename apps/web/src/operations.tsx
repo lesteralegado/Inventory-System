@@ -1,0 +1,683 @@
+import { useEffect, useRef, useState } from "react";
+import { allReferences, ItemPanel, type ItemDetail } from "./catalog.js";
+import { ActionForm, api } from "./forms.js";
+
+const alertLabels = {
+  OUT: "Out of stock",
+  LOW: "Low stock",
+  NEAR_EXPIRY: "Near expiry",
+  EXPIRED_WITH_STOCK: "Expired with stock",
+};
+const stockLabels = { OK: "OK", LOW: alertLabels.LOW, OUT: alertLabels.OUT };
+const alertTypes = Object.keys(alertLabels) as AlertType[];
+type AlertType = keyof typeof alertLabels;
+type OpenItem = (id: string) => void;
+type Alert = {
+  type: AlertType;
+  item_id: string;
+  name: string;
+  sku: string;
+  on_hand: number;
+  batch_id: string | null;
+  batch_number: string | null;
+  expiry_date: string | null;
+};
+type StockRow = {
+  item_id: string;
+  name: string;
+  sku: string;
+  category_name: string;
+  on_hand: number;
+  unit: string;
+  batch_count: number;
+  reorder_level: number;
+  location_name: string | null;
+  nearest_expiry: string | null;
+  status: keyof typeof stockLabels;
+};
+type Movement = {
+  id: string;
+  item_name: string;
+  txn_type: string;
+  qty_change: number;
+  batch_number: string;
+  occurred_at: string;
+  performed_by_name: string;
+  receipt_id: string | null;
+};
+type DashboardData = {
+  near_expiry_days: number;
+  counts: Record<AlertType, number>;
+  alerts: Alert[];
+  transactions: Movement[];
+};
+type Settings = {
+  clinic_name: string;
+  dpo_name: string;
+  dpo_email: string;
+  near_expiry_days: number;
+  adjustment_approval_units: number;
+  adjustment_approval_percent: number;
+  currency: string;
+};
+type Page<T> = {
+  data: T[];
+  meta: { total: number; page_size: number; page: number };
+};
+const dates = new Intl.DateTimeFormat("en-PH", {
+  timeZone: "Asia/Manila",
+  dateStyle: "medium",
+});
+
+function date(value: string | null) {
+  return value ? dates.format(new Date(value)) : "—";
+}
+
+function useData<Path extends string, T>(
+  path: Path | null,
+  load: (path: Path) => Promise<T>,
+) {
+  const [revision, setRevision] = useState(0);
+  const [result, setResult] = useState<{
+    path: string;
+    revision: number;
+    data?: T;
+    failed?: boolean;
+  }>();
+  useEffect(() => {
+    if (path === null) return;
+    let active = true;
+    void load(path).then(
+      (data) => {
+        if (active) setResult({ path, revision, data });
+      },
+      () => {
+        if (active) setResult({ path, revision, failed: true });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [path, revision, load]);
+  const current =
+    result?.path === path && result.revision === revision ? result : undefined;
+  return { ...current, retry: () => setRevision((value) => value + 1) };
+}
+
+function Wait({
+  failed,
+  retry,
+  label,
+}: {
+  failed?: boolean;
+  retry: () => void;
+  label: string;
+}) {
+  return failed ? (
+    <div className="ops-message">
+      <p role="alert">Could not load {label}.</p>
+      <button onClick={retry}>Try again</button>
+    </div>
+  ) : (
+    <p className="ops-message" role="status">
+      Loading {label}…
+    </p>
+  );
+}
+
+function Severity({ type }: { type: AlertType | "OK" }) {
+  return (
+    <span className="ops-status" data-type={type}>
+      {type === "OK" ? "OK" : alertLabels[type]}
+    </span>
+  );
+}
+
+function AlertList({
+  alerts,
+  openItem,
+}: {
+  alerts: Alert[];
+  openItem: OpenItem;
+}) {
+  if (!alerts.length)
+    return <p className="ops-message">No matching stock alerts.</p>;
+  return (
+    <ul className="ops-list">
+      {alerts.map((alert) => (
+        <li key={alert.type + (alert.batch_id ?? alert.item_id)}>
+          <div>
+            <button
+              className="ops-item"
+              onClick={() => openItem(alert.item_id)}
+            >
+              {alert.name}
+            </button>
+            <span className="ops-muted">
+              {alert.batch_number
+                ? `Batch ${alert.batch_number} · ${date(alert.expiry_date)}`
+                : alert.sku}
+            </span>
+          </div>
+          <div className="ops-list-status">
+            <Severity type={alert.type} />
+            <span>{alert.on_hand} on hand</span>
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function Dashboard({
+  openAlerts,
+  openItem,
+  openReceive,
+}: {
+  openAlerts: (type: AlertType | "") => void;
+  openItem: OpenItem;
+  openReceive?: () => void;
+}) {
+  const result = useData("/dashboard", api<DashboardData>);
+  const data = result.data;
+  return (
+    <section className="ops-view">
+      <div className="ops-heading">
+        <h2>Dashboard</h2>
+        {openReceive && (
+          <button className="ops-primary" onClick={openReceive}>
+            Receive stock
+          </button>
+        )}
+      </div>
+      {!data ? (
+        <Wait {...result} label="dashboard" />
+      ) : (
+        <>
+          <div
+            className="ops-counts"
+            role="group"
+            aria-label="Stock alert counts"
+          >
+            {alertTypes.map((type) => (
+              <button
+                key={type}
+                aria-label={`${alertLabels[type]} ${data.counts[type]}`}
+                onClick={() => openAlerts(type)}
+              >
+                <span>{alertLabels[type]}</span>
+                <strong>{data.counts[type]}</strong>
+                {type === "NEAR_EXPIRY" && (
+                  <span className="ops-muted">
+                    Within {data.near_expiry_days} days
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+          <div className="ops-columns">
+            <section>
+              <div className="ops-section-heading">
+                <h3>Needs attention</h3>
+                <button onClick={() => openAlerts("")}>All alerts</button>
+              </div>
+              <AlertList alerts={data.alerts} openItem={openItem} />
+            </section>
+            <section>
+              <div className="ops-section-heading">
+                <h3>Recent movements</h3>
+              </div>
+              {data.transactions.length ? (
+                <ul className="ops-list">
+                  {data.transactions.map((movement) => (
+                    <li key={movement.id}>
+                      <div>
+                        {movement.receipt_id ? (
+                          <a
+                            className="ops-item"
+                            href={`?receipt=${encodeURIComponent(movement.receipt_id)}`}
+                          >
+                            {movement.item_name}
+                          </a>
+                        ) : (
+                          <strong>{movement.item_name}</strong>
+                        )}
+                        <span className="ops-muted">
+                          {movement.performed_by_name} ·{" "}
+                          {date(movement.occurred_at)}
+                        </span>
+                      </div>
+                      <div className="ops-list-status">
+                        <span>
+                          {movement.txn_type}{" "}
+                          {movement.qty_change > 0 ? "+" : ""}
+                          {movement.qty_change}
+                        </span>
+                        <span className="ops-muted">
+                          {movement.batch_number}
+                        </span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="ops-message">No stock movements recorded.</p>
+              )}
+            </section>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+function Pagination({
+  meta,
+  change,
+}: {
+  meta: Page<unknown>["meta"];
+  change: (page: number) => void;
+}) {
+  if (meta.page === 1 && meta.total <= meta.page_size) return null;
+  return (
+    <div className="ops-pagination">
+      <button disabled={meta.page <= 1} onClick={() => change(meta.page - 1)}>
+        Previous
+      </button>
+      <span>Page {meta.page}</span>
+      <button
+        disabled={meta.page * meta.page_size >= meta.total}
+        onClick={() => change(meta.page + 1)}
+      >
+        Next
+      </button>
+    </div>
+  );
+}
+
+export function Alerts({
+  initialType,
+  openItem,
+}: {
+  initialType: AlertType | "";
+  openItem: OpenItem;
+}) {
+  const [type, setType] = useState(initialType);
+  const [page, setPage] = useState(1);
+  const result = useData(
+    `/alerts?page=${page}${type ? "&type=" + type : ""}`,
+    api<Page<Alert>>,
+  );
+  return (
+    <section className="ops-view">
+      <h2>Stock alerts</h2>
+      <label className="ops-field">
+        Alert type
+        <select
+          value={type}
+          onChange={(event) => {
+            setType(event.target.value as typeof type);
+            setPage(1);
+          }}
+        >
+          <option value="">All alerts</option>
+          {alertTypes.map((entry) => (
+            <option key={entry} value={entry}>
+              {alertLabels[entry]}
+            </option>
+          ))}
+        </select>
+      </label>
+      {result.data ? (
+        <>
+          <AlertList alerts={result.data.data} openItem={openItem} />
+          <Pagination meta={result.data.meta} change={setPage} />
+        </>
+      ) : (
+        <Wait {...result} label="stock alerts" />
+      )}
+    </section>
+  );
+}
+
+export function StockList({ openItem }: { openItem: OpenItem }) {
+  const [filter, setFilter] = useState("");
+  const [page, setPage] = useState(1);
+  const categories = useData("/categories", allReferences);
+  const locations = useData("/storage-locations", allReferences);
+  const result = useData(
+    `/stock?page=${page}${filter && "&" + filter}`,
+    api<Page<StockRow>>,
+  );
+  return (
+    <section className="ops-view">
+      <h2>Stock</h2>
+      <form
+        className="ops-filters"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const query = new URLSearchParams();
+          for (const [key, value] of new FormData(event.currentTarget))
+            if (value) query.set(key, String(value));
+          setPage(1);
+          setFilter(query.toString());
+        }}
+      >
+        <label className="ops-field">
+          Search by item, SKU or barcode
+          <input type="search" name="q" maxLength={200} />
+        </label>
+        <label className="ops-field">
+          Stock status
+          <select name="status">
+            <option value="">All statuses</option>
+            {Object.entries(stockLabels).map(([key, label]) => (
+              <option value={key} key={key}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="ops-field">
+          Category
+          <select name="category_id">
+            <option value="">All categories</option>
+            {categories.data?.map((entry) => (
+              <option value={entry.id} key={entry.id}>
+                {entry.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="ops-field">
+          Location
+          <select name="storage_location_id">
+            <option value="">All locations</option>
+            {locations.data?.map((entry) => (
+              <option value={entry.id} key={entry.id}>
+                {entry.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button className="ops-primary">Apply filters</button>
+      </form>
+      {(categories.failed || locations.failed) && (
+        <p role="alert">
+          Some filter options could not load.{" "}
+          <button
+            onClick={() => {
+              categories.retry();
+              locations.retry();
+            }}
+          >
+            Retry filters
+          </button>
+        </p>
+      )}
+      {!result.data ? (
+        <Wait {...result} label="stock" />
+      ) : (
+        <>
+          {result.data.data.length ? (
+            <div
+              className="ops-table"
+              tabIndex={0}
+              role="region"
+              aria-label="Stock items"
+            >
+              <table>
+                <thead>
+                  <tr>
+                    <th>Item</th>
+                    <th>Category</th>
+                    <th>On hand</th>
+                    <th>Batches</th>
+                    <th>Reorder level</th>
+                    <th>Status</th>
+                    <th>Nearest expiry</th>
+                    <th>Location</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {result.data.data.map((item) => (
+                    <tr key={item.item_id}>
+                      <th scope="row">
+                        <button
+                          className="ops-item"
+                          onClick={() => openItem(item.item_id)}
+                        >
+                          {item.name}
+                        </button>
+                        <span className="ops-muted">{item.sku}</span>
+                      </th>
+                      <td>{item.category_name}</td>
+                      <td>
+                        {item.on_hand} {item.unit}
+                      </td>
+                      <td>{item.batch_count}</td>
+                      <td>{item.reorder_level}</td>
+                      <td>
+                        <Severity type={item.status} />
+                      </td>
+                      <td>{date(item.nearest_expiry)}</td>
+                      <td>{item.location_name ?? "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="ops-message">No items match these filters.</p>
+          )}
+          <Pagination meta={result.data.meta} change={setPage} />
+        </>
+      )}
+    </section>
+  );
+}
+
+const loadEditReferences = () =>
+  Promise.all([
+    allReferences("/categories"),
+    allReferences("/storage-locations"),
+  ]);
+
+export function StockDetail({
+  id,
+  close,
+  editable,
+  onUpdated,
+  onReceive,
+}: {
+  id: string;
+  close: () => void;
+  editable: boolean;
+  onUpdated: () => void;
+  onReceive?: (item: ItemDetail) => void;
+}) {
+  const result = useData("/items/" + encodeURIComponent(id), api<ItemDetail>);
+  const region = useRef<HTMLElement>(null);
+  useEffect(() => {
+    region.current?.focus();
+  }, [id]);
+  return (
+    <section
+      className="ops-view catalog ops-detail"
+      ref={region}
+      tabIndex={-1}
+      aria-label="Stock item details"
+    >
+      {result.data ? (
+        <StockItemPanel
+          key={id}
+          item={result.data}
+          editable={editable}
+          close={close}
+          onReceive={onReceive}
+          refresh={() => {
+            result.retry();
+            onUpdated();
+          }}
+        />
+      ) : (
+        <>
+          <button onClick={close}>Close item</button>
+          <Wait {...result} label="item details" />
+        </>
+      )}
+    </section>
+  );
+}
+
+function StockItemPanel({
+  item,
+  editable,
+  close,
+  refresh,
+  onReceive,
+}: {
+  item: ItemDetail;
+  editable: boolean;
+  close: () => void;
+  refresh: () => void;
+  onReceive?: (item: ItemDetail) => void;
+}) {
+  const refs = useData(editable ? "catalog" : null, loadEditReferences);
+  return (
+    <>
+      {item.is_active && onReceive && (
+        <div>
+          <button onClick={() => onReceive(item)}>Receive this item</button>
+        </div>
+      )}
+      {editable && !refs.data && (
+        <Wait {...refs} label="item editing options" />
+      )}
+      <ItemPanel
+        item={item}
+        editable={editable && Boolean(refs.data)}
+        categories={refs.data?.[0] ?? []}
+        locations={refs.data?.[1] ?? []}
+        close={close}
+        refresh={refresh}
+      />
+    </>
+  );
+}
+
+export function ClinicSettings({
+  onSaved,
+}: {
+  onSaved: (name: string) => void;
+}) {
+  const result = useData("/settings", api<Settings>);
+  const [saved, setSaved] = useState<Settings>();
+  const data = saved ?? result.data;
+  return (
+    <section className="ops-view">
+      <h2>Clinic settings</h2>
+      {!data ? (
+        <Wait {...result} label="clinic settings" />
+      ) : (
+        <>
+          <p>Currency: {data.currency}</p>
+          <ActionForm
+            label="Save clinic settings"
+            action={async (fields) => {
+              const values = {
+                clinic_name: String(fields.get("clinic_name")),
+                dpo_name: String(fields.get("dpo_name")),
+                dpo_email: String(fields.get("dpo_email")),
+                near_expiry_days: Number(fields.get("near_expiry_days")),
+                adjustment_approval_units: Number(
+                  fields.get("adjustment_approval_units"),
+                ),
+                adjustment_approval_percent: Number(
+                  fields.get("adjustment_approval_percent"),
+                ),
+              };
+              const changes = Object.fromEntries(
+                (Object.keys(values) as (keyof typeof values)[])
+                  .filter((key) => values[key] !== data[key])
+                  .map((key) => [key, values[key]]),
+              );
+              if (Object.keys(changes).length === 0) return;
+              const updated = await api<Settings>(
+                "/settings",
+                "PATCH",
+                changes,
+              );
+              setSaved(updated);
+              onSaved(updated.clinic_name);
+            }}
+          >
+            <div className="ops-settings">
+              <label className="ops-field">
+                Clinic name
+                <input
+                  name="clinic_name"
+                  defaultValue={data.clinic_name}
+                  maxLength={200}
+                  required
+                />
+              </label>
+              <label className="ops-field">
+                DPO name
+                <input
+                  name="dpo_name"
+                  defaultValue={data.dpo_name}
+                  maxLength={200}
+                  required
+                />
+              </label>
+              <label className="ops-field">
+                DPO email
+                <input
+                  name="dpo_email"
+                  type="email"
+                  defaultValue={data.dpo_email}
+                  maxLength={254}
+                  required
+                />
+              </label>
+              <label className="ops-field">
+                Near-expiry window (days)
+                <input
+                  name="near_expiry_days"
+                  type="number"
+                  min={0}
+                  max={36500}
+                  defaultValue={data.near_expiry_days}
+                  required
+                />
+              </label>
+              <label className="ops-field">
+                Adjustment approval threshold (units)
+                <input
+                  name="adjustment_approval_units"
+                  type="number"
+                  min={0}
+                  max={2147483647}
+                  defaultValue={data.adjustment_approval_units}
+                  required
+                />
+              </label>
+              <label className="ops-field">
+                Adjustment approval threshold (%)
+                <input
+                  name="adjustment_approval_percent"
+                  type="number"
+                  min={0}
+                  max={2147483647}
+                  defaultValue={data.adjustment_approval_percent}
+                  required
+                />
+              </label>
+            </div>
+          </ActionForm>
+        </>
+      )}
+    </section>
+  );
+}
