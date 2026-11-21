@@ -1,3 +1,4 @@
+import { createItemImportRoutes } from "./item-import.js";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import connectPgSimple from "connect-pg-simple";
 import express from "express";
@@ -183,6 +184,7 @@ export function createAuth(database: Pool, secret: string, secure: boolean) {
   });
   router.use(createLifecycleRoutes(database));
   router.use(createCatalogRoutes(database));
+  router.use(createItemImportRoutes(database));
   router.use(createReceivingRoutes(database));
   router.use(createStockRoutes(database));
   for (const [path, permission] of [

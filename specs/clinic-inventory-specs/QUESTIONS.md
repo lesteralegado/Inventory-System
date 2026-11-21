@@ -21,6 +21,13 @@
 - Option chosen (temporary): Rank expired batches with stock first, then out-of-stock items, low-stock items, and near-expiry batches. Within an expiry group, show the earliest expiry first. A batch expiring today in Asia/Manila counts as near expiry.
 - Owner to confirm: Project maintainer.
 
+## 2026-11-21: Item CSV columns and temporary upload retention
+
+- Spec reference: FR-IMP-001, FR-IMP-002, API section 15, and security section 2.
+- Question: Which fields identify related catalog records in CSV, and does the temporary preview need to survive an API restart?
+- Option chosen (temporary): Use category names and storage location codes, with the downloadable header as the contract. Hold parsed previews in API memory for up to 24 hours and discard raw bytes after parsing. Restarting the API requires users to upload the file again.
+- Owner to confirm: Project maintainer.
+
 Agents log unresolved ambiguities here. Format:
 
 ## YYYY-MM-DD: short title

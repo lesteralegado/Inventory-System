@@ -33,7 +33,7 @@ const supplier = z.strictObject({
     .optional(),
   address: optionalText(1000),
 });
-const item = z.strictObject({
+export const item = z.strictObject({
   sku: code,
   barcode: optionalText(200),
   name,

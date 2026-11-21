@@ -13,6 +13,7 @@ import { Catalog } from "./catalog.js";
 import { api } from "./forms.js";
 import "./operations.css";
 
+const ItemImport = lazy(() => import("./item-import.js"));
 const Receiving = lazy(() => import("./receiving.js"));
 const Alerts = lazy(() =>
   import("./operations.js").then(({ Alerts }) => ({ default: Alerts })),
@@ -40,6 +41,7 @@ type View =
   | "catalog"
   | "receive"
   | "settings"
+  | "import"
   | "account";
 type AlertFilter = Parameters<typeof Alerts>[0]["initialType"];
 
@@ -204,6 +206,9 @@ function Inventory() {
                         ? [["receive", "Receive"]]
                         : []),
                       ["catalog", "Catalog"],
+                      ...(user.permissions.includes("import")
+                        ? [["import", "Import items"]]
+                        : []),
                       ...(user.role === "ADMIN"
                         ? [["settings", "Settings"]]
                         : []),
@@ -260,6 +265,9 @@ function Inventory() {
                         <Catalog
                           editable={user.permissions.includes("catalog")}
                         />
+                      ) : view === "import" &&
+                        user.permissions.includes("import") ? (
+                        <ItemImport />
                       ) : view === "stock" ? (
                         <StockList openItem={openItem} />
                       ) : view === "alerts" ? (

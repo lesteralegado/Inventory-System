@@ -19,12 +19,16 @@ export async function api<T>(
       .split("; ")
       .find((cookie) => cookie.startsWith("csrf="))
       ?.slice(5) ?? "";
+  const multipart = values instanceof FormData;
   const response = await fetch("/api/v1" + path, {
     method,
     headers: values
-      ? { "Content-Type": "application/json", "X-CSRF-Token": csrf }
+      ? {
+          "X-CSRF-Token": csrf,
+          ...(multipart ? {} : { "Content-Type": "application/json" }),
+        }
       : undefined,
-    body: values ? JSON.stringify(values) : undefined,
+    body: multipart ? values : values ? JSON.stringify(values) : undefined,
   });
   if (!response.ok) {
     const failure = await response.json();

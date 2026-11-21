@@ -184,7 +184,11 @@ All reports support `format=json` (default) or `format=csv`.
 | GET | /export/items.csv | any with export permission | |
 | GET | /export/transactions.csv | any with export permission | Query: same filters as /transactions |
 
-Uploaded import files are stored for 24 hours and then deleted.
+Item CSVs use the header returned by the template. The `category` column uses the existing category name and `storage_location` uses the existing location code. Leave barcode, generic name, storage location, and notes empty when they do not apply. Enter the reorder level as a nonnegative integer and the two flags as `true` or `false`.
+
+Send one UTF-8 `.csv` file, up to 5 MB, in the multipart `file` field. A successful item preview returns `{ import_id, valid_rows: [{ row, sku, name }], errors: [{ row, field, message }] }`. Row numbers refer to the first physical line of each CSV record, including the header as line 1. Commit with `{ exclude_invalid: boolean }`. If the preview has errors, commit requires `exclude_invalid: true`. A successful commit returns `{ imported }`.
+
+An item preview is available only to the user who uploaded it. The API retains parsed preview data in memory for up to 24 hours and discards the original upload after parsing. Upload again if the API has restarted or the preview has expired.
 
 ## 16. Settings
 
