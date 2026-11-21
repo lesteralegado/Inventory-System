@@ -1,8 +1,12 @@
-﻿import { randomUUID } from "node:crypto";
-import express, { Router, type Response } from "express";
-import type { Pool } from "pg";
+﻿import type { Pool } from "pg";
 import { z } from "zod";
 import { item } from "./catalog-routes.js";
+import {
+  createCsvImportRoutes,
+  CsvImportConflict,
+  type RowError,
+  type parseCsv,
+} from "./csv-import.js";
 
 const columns = [
   "sku",
@@ -17,9 +21,6 @@ const columns = [
   "is_controlled",
   "notes",
 ] as const;
-const header = columns.join(",");
-const maxBytes = 5_000_000;
-const lifetime = 24 * 60 * 60 * 1000;
 const boolean = z
   .enum(["true", "false"])
   .transform((value) => value === "true");
@@ -35,54 +36,6 @@ const csvItem = item
     is_controlled: boolean,
   });
 type Item = z.output<typeof item>;
-type RowError = { row: number; field: string; message: string };
-type Preview = {
-  owner: string;
-  expires: number;
-  rows: { row: number; item: Item }[];
-  errors: RowError[];
-  committing: boolean;
-};
-const commitRequest = z.strictObject({ exclude_invalid: z.boolean() });
-
-function fail(res: Response, status: number, message: string) {
-  const code =
-    status === 403
-      ? "FORBIDDEN"
-      : status === 404
-        ? "NOT_FOUND"
-        : status === 409
-          ? "CONFLICT"
-          : "VALIDATION_ERROR";
-  res.status(status).json({ error: { code, message } });
-}
-
-// Match a whole CSV field and its delimiter, including quoted newlines and escaped quotes.
-function parseCsv(text: string) {
-  const field = /(?:"((?:[^"]|"")*)"|([^",\r\n]*))(,|\r\n|\n|\r|$)/gy;
-  const records: { row: number; values: string[] }[] = [];
-  let row = 1;
-  let line = 1;
-  let values: string[] = [];
-  let offset = 0;
-  while (offset < text.length) {
-    const match = field.exec(text);
-    if (!match) throw new Error("Malformed CSV near line " + line);
-    const [, quoted, plain, delimiter] = match;
-    values.push(
-      quoted === undefined ? (plain ?? "") : quoted.replaceAll('""', '"'),
-    );
-    offset = field.lastIndex;
-    line += (match[0].match(/\r\n|\r|\n/g) ?? []).length;
-    if (delimiter !== "," || offset === text.length) {
-      if (delimiter === ",") values.push("");
-      if (values.length > 1 || values[0]?.trim()) records.push({ row, values });
-      row = line;
-      values = [];
-    }
-  }
-  return records;
-}
 
 async function validateRows(
   database: Pool,
@@ -105,7 +58,7 @@ async function validateRows(
   const locationIds = new Map(locations.rows.map(({ code, id }) => [code, id]));
   const skus = new Set(items.rows.map(({ sku }) => sku.toLowerCase()));
   const barcodes = new Set(items.rows.map(({ barcode }) => barcode));
-  const rows: Preview["rows"] = [];
+  const rows: { row: number; item: Item }[] = [];
   const errors: RowError[] = [];
   for (const { row, values } of records) {
     const addError = (field: string, message: string) =>
@@ -155,12 +108,12 @@ async function validateRows(
   return { rows, errors };
 }
 
-class ImportConflict extends Error {}
-
 async function writeImport(
   database: Pool,
   id: string,
-  preview: Preview,
+  owner: string,
+  items: Item[],
+  excluded: number,
   ip?: string,
 ) {
   const connection = await database.connect();
@@ -168,7 +121,7 @@ async function writeImport(
     await connection.query("BEGIN");
     const locationIds = [
       ...new Set(
-        preview.rows.flatMap(({ item }) =>
+        items.flatMap((item) =>
           item.storage_location_id ? [item.storage_location_id] : [],
         ),
       ),
@@ -179,9 +132,9 @@ async function writeImport(
         [locationIds],
       );
       if (activeLocations.rowCount !== locationIds.length)
-        throw new ImportConflict();
+        throw new CsvImportConflict();
     }
-    for (const { item } of preview.rows) {
+    for (const item of items) {
       await connection.query(
         `INSERT INTO items (sku,barcode,name,generic_name,category_id,unit,reorder_level,storage_location_id,has_expiry,is_controlled,notes)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
@@ -205,10 +158,10 @@ async function writeImport(
       [
         id,
         {
-          imported: preview.rows.length,
-          excluded: new Set(preview.errors.map(({ row }) => row)).size,
+          imported: items.length,
+          excluded,
         },
-        preview.owner,
+        owner,
         ip,
       ],
     );
@@ -222,141 +175,17 @@ async function writeImport(
 }
 
 export function createItemImportRoutes(database: Pool) {
-  const router = Router();
-  const previews = new Map<string, Preview>();
-  const path = "/import/items";
-  router.use(path, (_req, res, next) => {
-    if (res.locals.permissions.includes("import")) return next();
-    fail(res, 403, "Import requires an administrator or manager");
-  });
-  router.get(path + "/template", (_req, res) => {
-    res
-      .type("text/csv")
-      .attachment("items-template.csv")
-      .send(header + "\r\n");
-  });
-  router.post(
-    path + "/preview",
-    express.raw({ type: "multipart/form-data", limit: maxBytes + 16_384 }),
-    async (req, res) => {
-      let records: ReturnType<typeof parseCsv>;
-      try {
-        if (!Buffer.isBuffer(req.body)) throw new Error("Choose a CSV file");
-        const parts = await new Request("http://localhost", {
-          method: "POST",
-          headers: { "content-type": req.get("Content-Type") ?? "" },
-          body: new Uint8Array(req.body),
-        }).formData();
-        const file = parts.get("file");
-        if (
-          parts.getAll("file").length !== 1 ||
-          typeof file !== "object" ||
-          !file ||
-          !/\.csv$/i.test(file.name)
-        )
-          throw new Error("Choose one CSV file");
-        if (file.size > maxBytes)
-          return fail(res, 413, "Choose a CSV file no larger than 5 MB");
-        const source = new TextDecoder("utf-8", { fatal: true }).decode(
-          await file.arrayBuffer(),
-        );
-        records = parseCsv(source);
-        const headings = records.shift()?.values;
-        if (
-          headings?.length !== columns.length ||
-          columns.some((column, index) => headings[index] !== column) ||
-          !records.length
-        )
-          throw new Error(
-            "Use the item CSV template and add at least one item",
-          );
-      } catch (error) {
-        return fail(
-          res,
-          400,
-          error instanceof Error &&
-            /^(Choose|Use|Malformed)/.test(error.message)
-            ? error.message
-            : "Upload a valid UTF-8 CSV file",
-        );
-      }
-      const result = await validateRows(database, records);
-      const id = randomUUID();
-      const owner: string = res.locals.user.id;
-      for (const [key, preview] of previews) {
-        if (preview.owner === owner && !preview.committing)
-          previews.delete(key);
-      }
-      previews.set(id, {
-        ...result,
-        owner,
-        expires: Date.now() + lifetime,
-        committing: false,
-      });
-      const expire = setTimeout(() => previews.delete(id), lifetime);
-      expire.unref();
-      res.json({
-        import_id: id,
-        valid_rows: result.rows.map(({ row, item }) => ({
-          row,
-          sku: item.sku,
-          name: item.name,
-        })),
-        errors: result.errors,
-      });
+  return createCsvImportRoutes<Item>({
+    path: "/import/items",
+    columns,
+    filename: "items-template.csv",
+    validate: (records) => validateRows(database, records),
+    describe: ({ sku, name }) => ({ sku, name }),
+    async commit(id, owner, items, excluded, ip) {
+      await writeImport(database, id, owner, items, excluded, ip);
+      return undefined;
     },
-  );
-  router.post(path + "/:import_id/commit", async (req, res) => {
-    const input = commitRequest.safeParse(req.body);
-    if (!input.success)
-      return fail(res, 400, "Confirm whether to exclude invalid rows");
-    const id = req.params.import_id;
-    if (typeof id !== "string") return fail(res, 404, "Preview unavailable");
-    const preview = previews.get(id);
-    if (
-      !preview ||
-      preview.owner !== res.locals.user.id ||
-      preview.expires <= Date.now()
-    )
-      return fail(
-        res,
-        404,
-        "Preview expired or unavailable. Upload the file again",
-      );
-    if (preview.committing)
-      return fail(res, 409, "Import is already in progress");
-    if (
-      !preview.rows.length ||
-      (preview.errors.length && !input.data.exclude_invalid)
-    )
-      return fail(
-        res,
-        400,
-        "Correct the CSV or explicitly exclude invalid rows",
-      );
-    preview.committing = true;
-    try {
-      await writeImport(database, id, preview, req.ip);
-      previews.delete(id);
-      res.json({ imported: preview.rows.length });
-    } catch (error) {
-      if (
-        error instanceof ImportConflict ||
-        (typeof error === "object" &&
-          error &&
-          "code" in error &&
-          ["23505", "23503"].includes(String(error.code)))
-      ) {
-        return fail(
-          res,
-          409,
-          "The catalog changed since preview. Upload the CSV again to check for conflicts",
-        );
-      }
-      throw error;
-    } finally {
-      preview.committing = false;
-    }
+    conflictMessage:
+      "The catalog changed since preview. Upload the CSV again to check for conflicts",
   });
-  return router;
 }

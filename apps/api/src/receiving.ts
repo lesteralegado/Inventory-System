@@ -1,6 +1,6 @@
 import type { Pool, PoolClient } from "pg";
 
-interface ReceiptLine {
+export interface ReceiptLine {
   item_id: string;
   batch_number: string;
   expiry_date?: string | null;
@@ -62,6 +62,120 @@ export function createReceiving(database: Pool) {
     return rows[0];
   }
 
+  async function receive(
+    actorId: string,
+    input: ReceiptInput,
+    opening?: { importId: string; excluded: number; ip?: string },
+  ) {
+    const connection = await database.connect();
+    try {
+      await connection.query("BEGIN");
+      const { rows: dates } = await connection.query<{ today: string }>(
+        "SELECT ((now() AT TIME ZONE 'Asia/Manila')::date)::text AS today",
+      );
+      const today = dates[0]!.today;
+      if (input.supplier_id) {
+        const supplier = await connection.query(
+          "SELECT id FROM suppliers WHERE id = $1 AND is_active FOR SHARE",
+          [input.supplier_id],
+        );
+        if (!supplier.rowCount)
+          throw new ReceiptError(
+            400,
+            "supplier_id",
+            "Select an active supplier",
+          );
+      }
+      // Acquire item locks in a stable order before touching batches in input order.
+      const { rows: items } = await connection.query<{
+        id: string;
+        has_expiry: boolean;
+      }>(
+        "SELECT id, has_expiry FROM items WHERE id = ANY($1::uuid[]) AND is_active ORDER BY id FOR UPDATE",
+        [input.lines.map((line) => line.item_id)],
+      );
+      const itemsById = new Map(items.map((item) => [item.id, item]));
+      for (const [index, line] of input.lines.entries()) {
+        const item = itemsById.get(line.item_id.toLowerCase());
+        if (!item)
+          throw new ReceiptError(
+            400,
+            `lines.${index}.item_id`,
+            "Select an active item",
+          );
+        if (item.has_expiry && !line.expiry_date)
+          throw new ReceiptError(
+            400,
+            `lines.${index}.expiry_date`,
+            "Enter an expiry date",
+          );
+        if (!opening && line.expiry_date && line.expiry_date < today)
+          throw new ReceiptError(
+            400,
+            `lines.${index}.expiry_date`,
+            "Expiry date is in the past",
+          );
+      }
+      const receivedOn = input.received_on ?? today;
+      const receiptIds: string[] = [];
+      // Every receipt holds at most 50 lines, while the entire CSV commits together.
+      for (let start = 0; start < input.lines.length; start += 50) {
+        const lines = input.lines.slice(start, start + 50);
+        const { rows: headers } = await connection.query<{ id: string }>(
+          `INSERT INTO receipts (delivery_reference, supplier_id, received_on, notes, received_by, line_count)
+             VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+          [
+            input.delivery_reference,
+            input.supplier_id,
+            receivedOn,
+            input.notes,
+            actorId,
+            lines.length,
+          ],
+        );
+        const receiptId = headers[0]!.id;
+        receiptIds.push(receiptId);
+        for (const [index, line] of lines.entries()) {
+          await receiveLine(
+            connection,
+            line,
+            index,
+            receiptId,
+            actorId,
+            input.delivery_reference,
+            receivedOn,
+            opening ? "Opening balance" : null,
+          );
+        }
+      }
+      if (opening) {
+        await connection.query(
+          "INSERT INTO audit_log (entity,entity_id,action,after_data,performed_by,ip_address) VALUES ('receipts',$1,'IMPORT',$2,$3,$4)",
+          [
+            opening.importId,
+            {
+              receipt_ids: receiptIds,
+              imported: input.lines.length,
+              excluded: opening.excluded,
+            },
+            actorId,
+            opening.ip,
+          ],
+        );
+      }
+      const result = opening
+        ? undefined
+        : await receipt(receiptIds[0]!, connection);
+      await connection.query("COMMIT");
+      return { receiptIds, result };
+    } catch (error) {
+      await connection.query("ROLLBACK");
+      throw error;
+    } finally {
+      connection.release();
+    }
+  }
+
   return {
     receipt,
     async batches(itemId: string, includeEmpty: boolean) {
@@ -82,89 +196,22 @@ export function createReceiving(database: Pool) {
       return rows[0];
     },
     async receive(actorId: string, input: ReceiptInput) {
-      const connection = await database.connect();
-      try {
-        await connection.query("BEGIN");
-        const { rows: dates } = await connection.query<{ today: string }>(
-          "SELECT ((now() AT TIME ZONE 'Asia/Manila')::date)::text AS today",
-        );
-        const today = dates[0]!.today;
-        if (input.supplier_id) {
-          const supplier = await connection.query(
-            "SELECT id FROM suppliers WHERE id = $1 AND is_active FOR SHARE",
-            [input.supplier_id],
-          );
-          if (!supplier.rowCount)
-            throw new ReceiptError(
-              400,
-              "supplier_id",
-              "Select an active supplier",
-            );
-        }
-        // Acquire item locks in a stable order before touching batches in input order.
-        const { rows: items } = await connection.query<{
-          id: string;
-          has_expiry: boolean;
-        }>(
-          "SELECT id, has_expiry FROM items WHERE id = ANY($1::uuid[]) AND is_active ORDER BY id FOR UPDATE",
-          [input.lines.map((line) => line.item_id)],
-        );
-        const itemsById = new Map(items.map((item) => [item.id, item]));
-        for (const [index, line] of input.lines.entries()) {
-          const item = itemsById.get(line.item_id.toLowerCase());
-          if (!item)
-            throw new ReceiptError(
-              400,
-              `lines.${index}.item_id`,
-              "Select an active item",
-            );
-          if (item.has_expiry && !line.expiry_date)
-            throw new ReceiptError(
-              400,
-              `lines.${index}.expiry_date`,
-              "Enter an expiry date",
-            );
-          if (line.expiry_date && line.expiry_date < today)
-            throw new ReceiptError(
-              400,
-              `lines.${index}.expiry_date`,
-              "Expiry date is in the past",
-            );
-        }
-        const receivedOn = input.received_on ?? today;
-        const { rows: headers } = await connection.query<{ id: string }>(
-          `INSERT INTO receipts (delivery_reference, supplier_id, received_on, notes, received_by, line_count)
-           VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
-          [
-            input.delivery_reference,
-            input.supplier_id,
-            receivedOn,
-            input.notes,
-            actorId,
-            input.lines.length,
-          ],
-        );
-        const receiptId = headers[0]!.id;
-        for (const [index, line] of input.lines.entries()) {
-          await receiveLine(
-            connection,
-            line,
-            index,
-            receiptId,
-            actorId,
-            input.delivery_reference,
-            receivedOn,
-          );
-        }
-        const result = await receipt(receiptId, connection);
-        await connection.query("COMMIT");
-        return result;
-      } catch (error) {
-        await connection.query("ROLLBACK");
-        throw error;
-      } finally {
-        connection.release();
-      }
+      const { result } = await receive(actorId, input);
+      return result;
+    },
+    async receiveOpeningStock(
+      actorId: string,
+      lines: ReceiptLine[],
+      importId: string,
+      excluded: number,
+      ip?: string,
+    ) {
+      const { receiptIds } = await receive(
+        actorId,
+        { lines, notes: "Opening balance" },
+        { importId, excluded, ip },
+      );
+      return { receipt_ids: receiptIds };
     },
   };
 }
@@ -177,6 +224,7 @@ async function receiveLine(
   actorId: string,
   reference: string | null | undefined,
   receivedOn: string,
+  reason: string | null,
 ) {
   await connection.query(
     `INSERT INTO batches (item_id, batch_number, expiry_date, weighted_average_cost_centavos, created_by)
@@ -223,10 +271,10 @@ async function receiveLine(
   );
   await connection.query(
     `INSERT INTO transactions (txn_type, item_id, batch_id, qty_change, unit_cost_centavos,
-         receipt_id, receipt_line, performed_by, reference, occurred_at)
+         receipt_id, receipt_line, performed_by, reference, occurred_at, reason)
      VALUES ('RECEIVE',$1,$2,$3,$4,$5,$6,$7,$8,
        CASE WHEN $9::date = (now() AT TIME ZONE 'Asia/Manila')::date THEN now()
-         ELSE $9::date::timestamp AT TIME ZONE 'Asia/Manila' END)`,
+         ELSE $9::date::timestamp AT TIME ZONE 'Asia/Manila' END, $10)`,
     [
       line.item_id,
       batch.id,
@@ -237,6 +285,7 @@ async function receiveLine(
       actorId,
       reference,
       receivedOn,
+      reason,
     ],
   );
 }

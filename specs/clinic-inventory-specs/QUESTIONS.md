@@ -28,6 +28,13 @@
 - Option chosen (temporary): Use category names and storage location codes, with the downloadable header as the contract. Hold parsed previews in API memory for up to 24 hours and discard raw bytes after parsing. Restarting the API requires users to upload the file again.
 - Owner to confirm: Project maintainer.
 
+## 2026-11-21: Opening stock receipt grouping
+
+- Spec reference: FR-IMP-003 and API sections 8 and 15.
+- Question: How should opening-stock CSV rows be grouped into receipts when one file exceeds the receipt line limit?
+- Option chosen (temporary): Use supplierless receipts dated on the import day, in file order with up to 50 lines per receipt. All receipts and their ledger entries commit together. Accept the unit cost in whole centavos, as on the receiving API.
+- Owner to confirm: Project maintainer.
+
 Agents log unresolved ambiguities here. Format:
 
 ## YYYY-MM-DD: short title

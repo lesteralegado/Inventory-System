@@ -173,4 +173,158 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
     );
     expect(audit.rows).toEqual([{ after_data: { imported: 50, excluded: 2 } }]);
   });
+  it("imports historical opening balances with receipt costing and rolls back a stale preview", async () => {
+    const agent = request.agent(app);
+    const login = await agent
+      .post("/api/v1/auth/login")
+      .send({ email: "import@example.test", password })
+      .expect(200);
+    const csrf = (login.headers["set-cookie"] as unknown as string[])
+      .find((cookie) => cookie.startsWith("csrf="))!
+      .split(";")[0]!
+      .slice(5);
+    const {
+      rows: [item],
+    } = await database.query(
+      "INSERT INTO items (sku,name,category_id,unit) SELECT 'OPEN-01','Opening fixture',id,'piece' FROM categories WHERE name='Medicines' RETURNING id",
+    );
+    const path = "/api/v1/import/opening-stock";
+    const preview = (...rows: string[]) =>
+      agent
+        .post(path + "/preview")
+        .set("X-CSRF-Token", csrf)
+        .attach(
+          "file",
+          Buffer.from(
+            [
+              "sku,batch_number,expiry_date,quantity,unit_cost_centavos",
+              ...rows,
+            ].join("\n"),
+          ),
+          "opening.csv",
+        );
+    const commit = (id: string) =>
+      agent
+        .post(path + "/" + id + "/commit")
+        .set("X-CSRF-Token", csrf)
+        .send({ exclude_invalid: false });
+    const ordinary = await agent
+      .post("/api/v1/receipts")
+      .set("X-CSRF-Token", csrf)
+      .send({
+        lines: [
+          {
+            item_id: item!.id,
+            batch_number: "OLD",
+            expiry_date: "2020-01-01",
+            quantity: 2,
+            unit_cost_centavos: 100,
+          },
+        ],
+      })
+      .expect(400);
+    expect(ordinary.body.error.message).toMatch(/past/i);
+
+    const initial = await preview(
+      "open-01,OLD,2020-01-01,2,100",
+      "OPEN-01,old,2020-01-01,3,200",
+    ).expect(200);
+    expect(initial.body.errors).toEqual([]);
+    const committed = await commit(initial.body.import_id).expect(200);
+    expect(committed.body.imported).toBe(2);
+    const receipt = await agent
+      .get("/api/v1/receipts/" + committed.body.receipt_ids[0])
+      .expect(200);
+    expect(receipt.body.lines).toHaveLength(2);
+    const batch = await agent
+      .get("/api/v1/items/" + item!.id + "/batches")
+      .expect(200);
+    expect(batch.body).toEqual([
+      expect.objectContaining({
+        on_hand: 5,
+        weighted_average_cost_centavos: 160,
+      }),
+    ]);
+    const detail = await agent.get("/api/v1/items/" + item!.id).expect(200);
+    expect(detail.body.on_hand).toBe(5);
+    const stock = await agent.get("/api/v1/stock?q=OPEN-01").expect(200);
+    expect(stock.body.data).toEqual([
+      expect.objectContaining({ on_hand: 5, batch_count: 1 }),
+    ]);
+    const alerts = await agent
+      .get("/api/v1/alerts?type=EXPIRED_WITH_STOCK")
+      .expect(200);
+    expect(alerts.body.data).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          item_id: item!.id,
+          batch_number: "OLD",
+          on_hand: 5,
+        }),
+      ]),
+    );
+    const { rows: movements } = await database.query(
+      "SELECT txn_type,reason FROM transactions WHERE receipt_id=$1",
+      [committed.body.receipt_ids[0]],
+    );
+    expect(movements).toEqual(
+      Array(2).fill({ txn_type: "RECEIVE", reason: "Opening balance" }),
+    );
+    const { rows: audit } = await database.query(
+      "SELECT action FROM audit_log WHERE entity_id=$1",
+      [initial.body.import_id],
+    );
+    expect(audit).toEqual([{ action: "IMPORT" }]);
+
+    const stale = await preview(
+      ...Array<string>(50).fill("OPEN-01,FIRST,2030-01-01,1,100"),
+      "OPEN-01,CONFLICT,2030-01-01,1,100",
+    ).expect(200);
+    await agent
+      .post("/api/v1/receipts")
+      .set("X-CSRF-Token", csrf)
+      .send({
+        lines: [
+          {
+            item_id: item!.id,
+            batch_number: "CONFLICT",
+            expiry_date: "2099-01-01",
+            quantity: 1,
+            unit_cost_centavos: 100,
+          },
+        ],
+      })
+      .expect(201);
+    await commit(stale.body.import_id).expect(409);
+    const after = await agent
+      .get("/api/v1/items/" + item!.id + "/batches")
+      .expect(200);
+    expect(
+      after.body.map((row: { batch_number: string }) => row.batch_number),
+    ).toEqual(["OLD", "CONFLICT"]);
+
+    const reviewed = await preview(
+      ...Array<string>(51).fill("OPEN-01,NEW,2030-01-01,1,100"),
+      "MISSING,BAD,,0,-1",
+    ).expect(200);
+    expect(
+      reviewed.body.errors.map((error: { field: string }) => error.field),
+    ).toEqual(
+      expect.arrayContaining(["sku", "quantity", "unit_cost_centavos"]),
+    );
+    await commit(reviewed.body.import_id).expect(400);
+    const success = await agent
+      .post(path + "/" + reviewed.body.import_id + "/commit")
+      .set("X-CSRF-Token", csrf)
+      .send({ exclude_invalid: true })
+      .expect(200);
+    expect(success.body.imported).toBe(51);
+    expect(success.body.receipt_ids).toHaveLength(2);
+    const receipts = await Promise.all(
+      (success.body.receipt_ids as string[]).map((id) =>
+        agent.get("/api/v1/receipts/" + id).expect(200),
+      ),
+    );
+    expect(receipts.map(({ body }) => body.lines.length)).toEqual([50, 1]);
+  });
 });

@@ -59,3 +59,15 @@
     flex-wrap: wrap;
   }
 }
+
+.import-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.inventory-app .import-modes button[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+}

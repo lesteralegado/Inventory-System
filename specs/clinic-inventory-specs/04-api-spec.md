@@ -179,6 +179,7 @@ All reports support `format=json` (default) or `format=csv`.
 | GET | /import/items/template | ADMIN, MANAGER | Returns CSV template |
 | POST | /import/items/preview | ADMIN, MANAGER | Multipart upload. Returns valid rows and row errors. Does not write. Returns `import_id`. |
 | POST | /import/items/:import_id/commit | ADMIN, MANAGER | Commits the previewed file. All-or-nothing. |
+| GET | /import/opening-stock/template | ADMIN, MANAGER | Returns opening-stock CSV template |
 | POST | /import/opening-stock/preview | ADMIN, MANAGER | Same pattern for opening stock |
 | POST | /import/opening-stock/:import_id/commit | ADMIN, MANAGER | |
 | GET | /export/items.csv | any with export permission | |
@@ -189,6 +190,8 @@ Item CSVs use the header returned by the template. The `category` column uses th
 Send one UTF-8 `.csv` file, up to 5 MB, in the multipart `file` field. A successful item preview returns `{ import_id, valid_rows: [{ row, sku, name }], errors: [{ row, field, message }] }`. Row numbers refer to the first physical line of each CSV record, including the header as line 1. Commit with `{ exclude_invalid: boolean }`. If the preview has errors, commit requires `exclude_invalid: true`. A successful commit returns `{ imported }`.
 
 An item preview is available only to the user who uploaded it. The API retains parsed preview data in memory for up to 24 hours and discards the original upload after parsing. Upload again if the API has restarted or the preview has expired.
+
+Opening stock uses the same upload, row validation, exclusion, and expiry rules as item import. Its template columns are `sku,batch_number,expiry_date,quantity,unit_cost_centavos`. Use an active item SKU, an ISO date (`YYYY-MM-DD`), a positive whole quantity, and a nonnegative whole cost in centavos. Leave expiry blank only if the item does not require it. Historical dates are accepted, and existing batch expiry must match. Opening-stock preview rows include the batch, expiry, quantity, and cost. The commit returns `{ imported, receipt_ids }` and saves all selected lines and receipts in one transaction.
 
 ## 16. Settings
 
