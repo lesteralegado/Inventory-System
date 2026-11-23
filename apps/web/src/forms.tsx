@@ -4,6 +4,7 @@ export class ApiError extends Error {
   constructor(
     message: string,
     readonly fields: { path: string; message: string }[],
+    readonly status?: number,
   ) {
     super(message);
   }
@@ -42,7 +43,7 @@ export async function api<T>(
           )
           .join(" ")
       : "";
-    throw new ApiError(detailMessage || message, fields);
+    throw new ApiError(detailMessage || message, fields, response.status);
   }
   return response.status === 204 ? (undefined as T) : response.json();
 }

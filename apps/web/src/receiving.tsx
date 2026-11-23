@@ -1,3 +1,4 @@
+import { lookupItem, ScanButton } from "./scanner.js";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { api, ApiError } from "./forms.js";
 import "./receiving.css";
@@ -495,6 +496,23 @@ function ReceivingLine({
     }
   }
 
+  async function selectCode(code: string) {
+    if (!code.trim()) return;
+    const requestId = ++selection.current;
+    setError("");
+    try {
+      const item = await lookupItem<ItemOption>(code);
+      if (requestId === selection.current) await select(item);
+    } catch (cause) {
+      if (requestId === selection.current)
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : "Unable to look up the item.",
+        );
+    }
+  }
+
   return (
     <fieldset>
       <legend>Line {index + 1}</legend>
@@ -521,12 +539,20 @@ function ReceivingLine({
             <input
               value={search}
               maxLength={200}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.nativeEvent.isComposing)
+                  return;
+                event.preventDefault();
+                void selectCode(search);
+              }}
               onChange={(event) => {
+                selection.current++;
                 setSearch(event.target.value);
                 setError("");
               }}
             />
           </label>
+          <ScanButton onCode={(code) => void selectCode(code)} />
           {search.trim() &&
             options?.query === search &&
             (options.data.length ? (

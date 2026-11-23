@@ -1,6 +1,7 @@
-﻿import { useEffect, useRef, useState, type FormEvent } from "react";
+import { lookupItem, ScanButton } from "./scanner.js";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { ItemDetail } from "./catalog.js";
-import { api } from "./forms.js";
+import { api, ApiError } from "./forms.js";
 import "./issue.css";
 
 type Item = Pick<
@@ -129,18 +130,15 @@ export default function IssueStock({
     if (!query) return;
     void run(async () => {
       setCandidates(undefined);
-      const lookup = await fetch(
-        "/api/v1/items/lookup?" + new URLSearchParams({ code: query }),
-      );
-      if (lookup.ok) {
-        await select((await lookup.json()) as Item);
-        return;
+      let matched: Item | undefined;
+      try {
+        matched = await lookupItem<Item>(query);
+      } catch (cause) {
+        if (!(cause instanceof ApiError && cause.status === 404)) throw cause;
       }
-      if (lookup.status !== 404 && lookup.status !== 409) {
-        const failure = await lookup.json().catch(() => undefined);
-        throw new Error(
-          failure?.error?.message ?? "Unable to look up the item.",
-        );
+      if (matched) {
+        await select(matched);
+        return;
       }
       const result = await api<{ data: Item[] }>(
         "/items?" + new URLSearchParams({ q: query }),
@@ -279,6 +277,15 @@ export default function IssueStock({
             <button disabled={busy} className="ops-primary">
               Find item
             </button>
+            <ScanButton
+              disabled={busy}
+              onCode={(code) =>
+                void run(async () => {
+                  setCandidates(undefined);
+                  await select(await lookupItem<Item>(code));
+                })
+              }
+            />
           </form>
           {candidates &&
             (candidates.length ? (
@@ -296,7 +303,7 @@ export default function IssueStock({
                 ))}
               </ul>
             ) : (
-              <p role="status">No active items match that search.</p>
+              <p role="status">No item with code {search.trim()}</p>
             ))}
         </>
       )}

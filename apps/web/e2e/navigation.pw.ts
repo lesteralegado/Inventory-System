@@ -16,7 +16,7 @@ test.beforeEach(async ({ page }) => {
   );
 });
 
-test("staff open stock alerts from the dashboard and inspect a batch on a phone", async ({
+test("staff open stock alerts and open an exact item from global search on a phone", async ({
   page,
 }, info) => {
   await page.setViewportSize({ width: 360, height: 800 });
@@ -81,6 +81,9 @@ test("staff open stock alerts from the dashboard and inspect a batch on a phone"
       },
     }),
   );
+  await page.route("**/api/v1/items/lookup?code=G-1", (route) =>
+    route.fulfill({ json: { id: "gloves", name: "Gloves", sku: "G-1" } }),
+  );
   await page.route("**/api/v1/items/gloves", (route) =>
     route.fulfill({
       json: {
@@ -135,7 +138,11 @@ test("staff open stock alerts from the dashboard and inspect a batch on a phone"
   await navigation.getByRole("button", { name: "Dashboard" }).click();
   await page.getByRole("button", { name: "Low stock 1" }).click();
   await expect(page.getByLabel("Alert type")).toHaveValue("LOW");
-  await page.getByRole("button", { name: "Gloves" }).click();
+  const globalSearch = page.getByRole("searchbox", {
+    name: "Search inventory by name, SKU or barcode",
+  });
+  await globalSearch.fill("G-1");
+  await globalSearch.press("Enter");
   await expect(page.getByText(/G-2027.*8 on hand/)).toBeVisible();
   expect(
     await page.locator("body").evaluate((body) => body.scrollWidth),
@@ -192,6 +199,11 @@ test("staff review a delivery before saving and can reopen the receipt", async (
   await page.route(/\/api\/v1\/suppliers\?/, (route) =>
     route.fulfill({ json: { data: [], meta: { total: 0, page_size: 100 } } }),
   );
+  await page.route("**/api/v1/items/lookup?code=GLV", (route) =>
+    route.fulfill({
+      json: { id: "gloves", name: "Gloves", sku: "GLV", has_expiry: false },
+    }),
+  );
   await page.route("**/api/v1/items/gloves/batches?*", (route) =>
     route.fulfill({ json: [] }),
   );
@@ -231,8 +243,10 @@ test("staff review a delivery before saving and can reopen the receipt", async (
   await page.getByRole("button", { name: "Masks (MSK)" }).click();
   await masksRequested;
   await page.getByRole("button", { name: "Change item" }).click();
-  await page.getByLabel("Search for item").fill("Gloves");
-  await page.getByRole("button", { name: "Gloves (GLV)" }).click();
+  await page.getByLabel("Search for item").fill("GLV");
+  await page.getByLabel("Search for item").press("Enter");
+  await expect(page.getByText("Gloves (GLV)")).toBeVisible();
+  expect(submitted).toBe(false);
   const masksResponse = page.waitForResponse((response) =>
     response.url().includes("/items/masks/batches"),
   );

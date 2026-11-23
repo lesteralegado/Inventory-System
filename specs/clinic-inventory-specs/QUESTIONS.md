@@ -70,6 +70,13 @@
 - Option chosen (temporary): Use the Manila calendar cutoff. When all batch movements fall within the cutoff, use the batch's posted moving average. Otherwise, replay eligible movements by effective date, then creation time, receipt line, and transaction ID. When an eligible receipt follows a historical stock deficit, use its unit cost for the remaining units. Use current catalog categories. Deliver reorder suggestions in post-pilot ticket 05.
 - Owner to confirm: Project maintainer.
 
+## 2026-11-23: Keyboard scanner input and typed name search
+
+- Spec reference: FR-LBL-003 and UI sections 2 and 4.
+- Question: How should search distinguish keyboard-wedge scanner input from a user typing the same text and pressing Enter?
+- Option chosen (temporary): Check exact SKU or barcode first. When global search or Issue receives an unmatched keyboard entry, offer ordinary name matches when available. Exact-only fields and camera results show the unmatched code directly.
+- Owner to confirm: Project maintainer.
+
 Agents log unresolved ambiguities here. Format:
 
 ## YYYY-MM-DD: short title

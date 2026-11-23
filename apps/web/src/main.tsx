@@ -9,6 +9,7 @@ import {
 } from "react";
 import { createRoot } from "react-dom/client";
 import { AccountSettings, FirstLogin, type ClinicUser } from "./accounts.js";
+import { GlobalItemSearch } from "./scanner.js";
 import { Catalog } from "./catalog.js";
 import { api } from "./forms.js";
 import "./operations.css";
@@ -207,6 +208,12 @@ function Inventory() {
       )}
       <header className={signedIn ? "inventory-header" : "auth-header"}>
         <h1>{signedIn && clinicName ? clinicName : "Clinic Inventory"}</h1>
+        {signedIn &&
+          user &&
+          !user.must_change_password &&
+          user.privacy_acknowledged_at && (
+            <GlobalItemSearch openItem={openItem} />
+          )}
         {signedIn && user && (
           <div className="inventory-account">
             <button

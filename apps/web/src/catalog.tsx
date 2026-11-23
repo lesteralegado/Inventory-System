@@ -1,3 +1,4 @@
+import { lookupItem } from "./scanner.js";
 import { itemUnits } from "@clinic-inventory/shared";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { ActionForm, api } from "./forms.js";
@@ -241,10 +242,7 @@ export function Catalog({ editable }: { editable: boolean }) {
           <ActionForm
             label="Look up code"
             action={async (fields) => {
-              const query = new URLSearchParams({
-                code: String(fields.get("code")),
-              });
-              const item = await api<Item>("/items/lookup?" + query);
+              const item = await lookupItem<Item>(String(fields.get("code")));
               open(item.id);
             }}
           >
