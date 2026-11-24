@@ -84,6 +84,13 @@
 - Option chosen (temporary): Precache static assets only. Keep a minimal first-page stock snapshot in tab session storage for up to 30 minutes. Show it only in the offline view, with its timestamp and a stale-data warning. On reconnect, recheck authentication and fetch live stock. Keep all writes online-only. A connection interruption discards in-progress forms so a movement must be reviewed again with fresh data.
 - Owner to confirm: Project maintainer.
 
+## 2026-11-24: Staging container and database migrations
+
+- Spec reference: Deployment section 3.
+- Question: How should staging apply the container guidance given the current Node 26 and Drizzle implementation?
+- Option chosen (temporary): Use the repo's Node 26 and Drizzle versions. Apply staging migrations separately with the schema owner before deploying. Run the container with a restricted database login.
+- Owner to confirm: Project maintainer.
+
 Agents log unresolved ambiguities here. Format:
 
 ## YYYY-MM-DD: short title

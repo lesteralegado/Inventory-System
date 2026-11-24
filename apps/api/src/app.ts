@@ -1,4 +1,5 @@
 import express from "express";
+import { join } from "node:path";
 import type { ErrorRequestHandler } from "express";
 import type { Pool } from "pg";
 import { createAuth } from "./auth.js";
@@ -6,9 +7,13 @@ import { createAuth } from "./auth.js";
 export function createApp({
   checkDatabase,
   auth,
+  webRoot,
+  trustProxy = "loopback",
 }: {
   checkDatabase: () => Promise<boolean>;
   auth?: { database: Pool; secret: string; secure: boolean };
+  webRoot?: string;
+  trustProxy?: string | number;
 }) {
   const app = express();
   app.disable("x-powered-by");
@@ -20,7 +25,7 @@ export function createApp({
       db: healthy ? "ok" : "unavailable",
     });
   });
-  if (auth?.secure) app.set("trust proxy", "loopback");
+  if (auth?.secure) app.set("trust proxy", trustProxy);
   app.use(
     "/api/v1",
     auth
@@ -31,6 +36,13 @@ export function createApp({
           });
         },
   );
+  if (webRoot) {
+    app.use(express.static(webRoot));
+    app.get(/^(?!\/api(?:\/|$))[^.]*$/, (req, res, next) => {
+      if (!req.accepts("html")) return next();
+      res.set("Cache-Control", "no-cache").sendFile(join(webRoot, "index.html"));
+    });
+  }
   const handleError: ErrorRequestHandler = (
     error: unknown,
     _req,
