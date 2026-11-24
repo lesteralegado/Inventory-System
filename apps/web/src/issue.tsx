@@ -329,6 +329,7 @@ export default function IssueStock({
               className="issue-fields"
               disabled={busy || Boolean(review)}
             >
+              <legend>Issue details</legend>
               <label className="ops-field">
                 Destination or purpose
                 <input
@@ -368,17 +369,6 @@ export default function IssueStock({
                   required
                 />
               </label>
-              {suggestionPath && suggestion?.key === suggestionPath && (
-                <p className="ops-muted">
-                  Earliest expiry first:{" "}
-                  {suggestion.batches
-                    .map(
-                      ({ batch_number, take }) =>
-                        batch_number + " (" + take + ")",
-                    )
-                    .join(", ")}
-                </p>
-              )}
               <label className="ops-field">
                 Batch allocation
                 <select
@@ -397,6 +387,17 @@ export default function IssueStock({
                     ))}
                 </select>
               </label>
+              {suggestionPath && suggestion?.key === suggestionPath && (
+                <p className="issue-allocation" role="status">
+                  Earliest expiry first:{" "}
+                  {suggestion.batches
+                    .map(
+                      ({ batch_number, take }) =>
+                        batch_number + " (" + take + ")",
+                    )
+                    .join(", ")}
+                </p>
+              )}
               {item.is_controlled && (
                 <label className="ops-field">
                   Authorized receiver name

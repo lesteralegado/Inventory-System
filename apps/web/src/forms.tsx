@@ -97,7 +97,10 @@ export function ActionForm({
     <form className="workspace-form" onSubmit={submit}>
       <fieldset disabled={busy}>
         {children}
-        <button className="workspace-primary">{label}</button>
+        <button className="workspace-primary" aria-busy={busy}>
+          {label}
+        </button>
+        {busy && <p role="status">Saving changes…</p>}
         {feedback && (
           <p role={feedback.failed ? "alert" : "status"}>{feedback.text}</p>
         )}

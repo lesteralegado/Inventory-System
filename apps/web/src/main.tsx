@@ -1,3 +1,4 @@
+import { LoadingRows } from "./loading-rows.js";
 import {
   invalidateStockSnapshot,
   ConnectionBoundary,
@@ -15,12 +16,15 @@ import {
 import { createRoot } from "react-dom/client";
 import { AccountSettings, FirstLogin, type ClinicUser } from "./accounts.js";
 import { GlobalItemSearch } from "./scanner.js";
-import { Catalog } from "./catalog.js";
 import { api, reportConnectionFailure } from "./forms.js";
 import "./operations.css";
 import "./workspace.css";
+import { WorkspaceNavigation, type View } from "./workspace-navigation.js";
 
 const Reports = lazy(() => import("./reports.js"));
+const Catalog = lazy(() =>
+  import("./catalog.js").then(({ Catalog }) => ({ default: Catalog })),
+);
 const Transactions = lazy(() => import("./transactions.js"));
 const Approvals = lazy(() =>
   import("./stock-movements.js").then(({ Approvals }) => ({
@@ -49,19 +53,6 @@ const StockDetail = lazy(() =>
 const StockList = lazy(() =>
   import("./operations.js").then(({ StockList }) => ({ default: StockList })),
 );
-type View =
-  | "dashboard"
-  | "stock"
-  | "alerts"
-  | "catalog"
-  | "receive"
-  | "issue"
-  | "settings"
-  | "import"
-  | "reports"
-  | "transactions"
-  | "approvals"
-  | "account";
 type AlertFilter = Parameters<typeof Alerts>[0]["initialType"];
 
 function Inventory({ reconnected }: { reconnected: boolean }) {
@@ -85,8 +76,6 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
   const [receiptId, setReceiptId] = useState(() =>
     new URLSearchParams(window.location.search).get("receipt"),
   );
-  const [moreOpen, setMoreOpen] = useState(false);
-  const moreButton = useRef<HTMLButtonElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<View>(
     reconnected ? "stock" : receiptId ? "receive" : "dashboard",
@@ -114,7 +103,6 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
     return () => request.abort();
   }, [signedIn, stockRevision]);
   function navigate(next: View) {
-    setMoreOpen(false);
     setApprovalId(undefined);
     if (next !== "receive" && receiptId) showReceipt(null);
     if (next === "alerts") setAlertType("");
@@ -161,7 +149,9 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
           if (response.status === 401 || response.status === 403)
             invalidateStockSnapshot();
           if (response.status !== 401)
-            setError("Unable to check your session.");
+            setError(
+              "Unable to check your session. Refresh the page to try again.",
+            );
         }
       })
       .catch((cause: unknown) => {
@@ -192,15 +182,21 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
       if (!response.ok) {
         setError(
           response.status === 423
-            ? "Account temporarily locked."
-            : "Unable to sign in. Check your email and password, then try again.",
+            ? "Account temporarily locked. Try again in 15 minutes."
+            : response.status === 429
+              ? "Too many sign-in attempts. Wait a few minutes and try again."
+              : response.status >= 500
+                ? "Sign-in service is unavailable. Try again shortly."
+                : "Unable to sign in. Check your email and password, then try again.",
         );
         return;
       }
       invalidateStockSnapshot();
       setUser((await response.json()) as ClinicUser);
     } catch {
-      setError("Unable to connect to Clinic Inventory.");
+      setError(
+        "Unable to connect to Clinic Inventory. Check your connection and try again.",
+      );
     } finally {
       setSigningIn(false);
     }
@@ -232,14 +228,40 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
   }
 
   return (
-    <div className={signedIn ? "inventory-app" : "inventory-auth"}>
+    <div
+      className={
+        signedIn
+          ? "inventory-app"
+          : user
+            ? "inventory-auth"
+            : "inventory-auth sign-in"
+      }
+    >
       {signedIn && (
         <a className="inventory-skip" href="#inventory-content">
           Skip to inventory content
         </a>
       )}
-      <header className={signedIn ? "inventory-header" : "auth-header"}>
-        <h1>{signedIn && clinicName ? clinicName : "Clinic Inventory"}</h1>
+      <header
+        className={
+          signedIn
+            ? "inventory-header"
+            : user
+              ? "auth-header"
+              : "sign-in-header"
+        }
+      >
+        {user ? (
+          <h1 className="clinic-wordmark">
+            <img src="/clinic-192.png" alt="" width="32" height="32" />
+            {signedIn && clinicName ? clinicName : "Clinic Inventory"}
+          </h1>
+        ) : (
+          <div className="sign-in-brand">
+            <img src="/clinic-192.png" alt="" width="36" height="36" />
+            <span>Clinic Inventory</span>
+          </div>
+        )}
         {signedIn &&
           user &&
           !user.must_change_password &&
@@ -259,100 +281,33 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
           </div>
         )}
       </header>
-      <main className={signedIn ? "inventory-main" : "auth-panel"}>
-        {error && <p role="alert">{error}</p>}
+      <main
+        className={
+          signedIn ? "inventory-main" : user ? "auth-panel" : "sign-in-panel"
+        }
+      >
+        {user && error && <p role="alert">{error}</p>}
         {user ? (
           <>
             {user.must_change_password || !user.privacy_acknowledged_at ? (
               <FirstLogin user={user} onChange={setUser} />
             ) : (
               <>
-                <nav
-                  aria-label="Inventory"
-                  className="inventory-nav"
-                  onKeyDown={(event) => {
-                    if (event.key === "Escape" && moreOpen) {
-                      setMoreOpen(false);
-                      moreButton.current?.focus();
-                    }
+                <WorkspaceNavigation
+                  user={user}
+                  view={view}
+                  onNavigate={(next) => {
+                    navigate(next);
+                    content.current?.focus();
                   }}
-                >
-                  <div className="inventory-nav-group">
-                    {(
-                      [
-                        ["dashboard", "Dashboard"],
-                        ["stock", "Stock"],
-                        ...(user.permissions.includes("move")
-                          ? [
-                              ["receive", "Receive"],
-                              ["issue", "Issue"],
-                            ]
-                          : []),
-                      ] as [View, string][]
-                    ).map(([key, label]) => (
-                      <button
-                        key={key}
-                        aria-current={view === key ? "page" : undefined}
-                        onClick={() => {
-                          navigate(key);
-                          content.current?.focus();
-                        }}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                    <button
-                      className="inventory-more"
-                      ref={moreButton}
-                      aria-expanded={moreOpen}
-                      aria-controls="inventory-secondary"
-                      onClick={() => setMoreOpen(!moreOpen)}
-                    >
-                      More
-                    </button>
-                  </div>
-                  <div
-                    className="inventory-nav-group inventory-secondary"
-                    id="inventory-secondary"
-                    data-open={moreOpen}
-                  >
-                    {(
-                      [
-                        ["alerts", "Alerts"],
-                        ["transactions", "Transactions"],
-                        ["reports", "Reports"],
-                        ["catalog", "Catalog"],
-                        ...(user.permissions.includes("adjust")
-                          ? [["approvals", "Approvals"]]
-                          : []),
-                        ...(user.permissions.includes("import")
-                          ? [["import", "Import items"]]
-                          : []),
-                        ...(user.role === "ADMIN"
-                          ? [["settings", "Settings"]]
-                          : []),
-                      ] as [View, string][]
-                    ).map(([key, label]) => (
-                      <button
-                        key={key}
-                        aria-current={view === key ? "page" : undefined}
-                        onClick={() => {
-                          navigate(key);
-                          content.current?.focus();
-                        }}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </nav>
+                />
                 <div
                   className="inventory-content"
                   id="inventory-content"
                   tabIndex={-1}
                   ref={content}
                 >
-                  <Suspense fallback={<p role="status">Loading inventory…</p>}>
+                  <Suspense fallback={<LoadingRows label="inventory" />}>
                     {itemId ? (
                       <StockDetail
                         id={itemId}
@@ -385,9 +340,7 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
                     ) : null}
                     <div hidden={Boolean(itemId)} key={stockRevision}>
                       {view === "receive" ? (
-                        <Suspense
-                          fallback={<p role="status">Loading receiving…</p>}
-                        >
+                        <Suspense fallback={<LoadingRows label="receiving" />}>
                           <Receiving
                             receiptId={receiptId}
                             onReceipt={(id) => {
@@ -484,36 +437,85 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
             )}
           </>
         ) : (
-          <form className="sign-in-form" onSubmit={signIn}>
-            <h2>Sign in to inventory</h2>
-            <label>
-              Email{" "}
-              <input
-                name="email"
-                type="email"
-                autoComplete="username"
-                required
-              />
-            </label>
-            <label>
-              Password{" "}
-              <input
-                name="password"
-                type="password"
-                autoComplete="current-password"
-                required
-              />
-            </label>
-            <button
-              className="workspace-primary"
-              disabled={loading || signingIn}
-              aria-busy={signingIn}
-            >
-              {signingIn ? "Signing in..." : "Sign in"}
-            </button>
-          </form>
+          <SignInForm
+            error={error}
+            loading={loading}
+            signingIn={signingIn}
+            onSubmit={signIn}
+          />
         )}
       </main>
+    </div>
+  );
+}
+
+function SignInForm({
+  error,
+  loading,
+  signingIn,
+  onSubmit,
+}: {
+  error: string;
+  loading: boolean;
+  signingIn: boolean;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+}) {
+  return (
+    <>
+      <h1>Sign in</h1>
+      <form className="sign-in-form" onSubmit={onSubmit}>
+        {error && <p role="alert">{error}</p>}
+        <label htmlFor="sign-in-email">Email</label>
+        <input
+          id="sign-in-email"
+          name="email"
+          type="email"
+          autoComplete="username"
+          autoCapitalize="none"
+          spellCheck={false}
+          required
+        />
+        <label htmlFor="sign-in-password">Password</label>
+        <PasswordInput />
+        <button className="workspace-primary" disabled={loading || signingIn}>
+          {signingIn
+            ? "Signing in…"
+            : loading
+              ? "Checking session…"
+              : "Sign in"}
+        </button>
+        <span className="sign-in-status" role="status">
+          {signingIn ? "Signing in" : loading ? "Checking session" : ""}
+        </span>
+      </form>
+      <p className="sign-in-help">
+        Need a password reset? Contact your clinic administrator.
+      </p>
+    </>
+  );
+}
+
+function PasswordInput() {
+  const [visible, setVisible] = useState(false);
+  return (
+    <div className="sign-in-password">
+      <input
+        id="sign-in-password"
+        name="password"
+        type={visible ? "text" : "password"}
+        autoComplete="current-password"
+        autoCapitalize="none"
+        spellCheck={false}
+        required
+      />
+      <button
+        type="button"
+        aria-controls="sign-in-password"
+        onClick={() => setVisible(!visible)}
+      >
+        {visible ? "Hide" : "Show"}
+        <span className="sign-in-status"> password</span>
+      </button>
     </div>
   );
 }

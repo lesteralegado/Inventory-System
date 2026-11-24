@@ -1,15 +1,308 @@
-:root {
-  color-scheme: light;
-  --ink: #182923;
-  --muted: #4d6058;
-  --rule: #d4dfd9;
-  --surface: #fff;
-  --canvas: #f8faf8;
-  --rail: #eef3ef;
-  --selected: #dbece2;
-  --accent: #145a46;
-  --deep-green: #123d31;
-  --control-rule: #82968c;
+@import "./design-system.css";
+
+.inventory-app {
+  min-height: 100dvh;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  background: var(--canvas);
+  color: var(--ink);
+  font: var(--type-body)/1.45 var(--font-ui);
+}
+
+.inventory-app *,
+.inventory-app *::before,
+.inventory-app *::after {
+  box-sizing: border-box;
+}
+
+.inventory-app button,
+.inventory-app input:not([type="checkbox"]),
+.inventory-app select {
+  min-height: 44px;
+  max-width: 100%;
+  font: inherit;
+}
+
+.inventory-app button {
+  min-width: 44px;
+  padding: 0.45rem 0.8rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.inventory-app button:hover {
+  background: var(--rail);
+}
+
+.inventory-app button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.inventory-app :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.inventory-main > [role="alert"] {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 0.75rem 1rem;
+  background: #fae9e6;
+}
+
+.clinic-wordmark {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  line-height: 1.2;
+}
+
+.clinic-wordmark img {
+  flex: none;
+  border-radius: var(--radius-control);
+}
+
+.inventory-app .offline-stock {
+  width: min(100%, 60rem);
+  align-content: start;
+  padding: clamp(1rem, 3vw, 2.5rem);
+  gap: var(--space-4);
+}
+
+.offline-stock .ops-message {
+  background: #f7edce;
+  color: var(--warning);
+}
+
+.offline-stock fieldset {
+  margin: var(--space-4) 0 0;
+  padding: var(--space-3) 0;
+  border: 0;
+  border-block-start: 1px solid var(--rule);
+}
+
+.offline-stock legend {
+  padding-inline-end: var(--space-2);
+  font-weight: 600;
+}
+.offline-records {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.offline-records li {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-block-end: 1px solid var(--rule);
+}
+.offline-records small {
+  display: block;
+  color: var(--muted);
+}
+.offline-records li div:last-child {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.inventory-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--space-3) clamp(1rem, 2.5vw, 2rem);
+  border-bottom: 1px solid var(--rule);
+  background: var(--surface);
+}
+
+.inventory-header h1 {
+  margin: 0;
+  min-width: 0;
+  color: var(--deep-green);
+  font-size: 1.125rem;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+}
+
+.inventory-account {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 0;
+}
+
+.inventory-account button {
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+}
+
+.inventory-account button:first-child {
+  border-color: transparent;
+  text-align: start;
+  font-weight: 600;
+}
+
+.inventory-account span {
+  display: block;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
+.inventory-main {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: clamp(10rem, 16vw, 14rem) minmax(0, 1fr);
+}
+
+.inventory-content {
+  width: 100%;
+  min-width: 0;
+  max-width: 88rem;
+  margin-inline: auto;
+  padding: clamp(1rem, 2.7vw, 2.75rem);
+}
+
+.inventory-nav {
+  min-width: 0;
+  padding: var(--space-6) var(--space-3);
+  background: var(--navigation);
+}
+
+.inventory-nav-group {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.inventory-app .inventory-nav button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding-inline: var(--space-3);
+  color: var(--nav-text);
+  border: 0;
+  background: transparent;
+  text-align: start;
+  font-size: 0.9375rem;
+}
+
+.inventory-nav svg {
+  width: var(--icon-size);
+  height: var(--icon-size);
+  flex-shrink: 0;
+}
+
+.inventory-app .inventory-nav button:hover {
+  background: var(--nav-divider);
+}
+
+.inventory-app
+  .inventory-nav
+  :is(button[aria-current="page"], button[aria-expanded="true"]) {
+  background: var(--selected);
+  color: var(--deep-green);
+  font-weight: 650;
+}
+
+.inventory-app .inventory-nav :focus-visible {
+  outline-color: #aadbc5;
+  outline-offset: 1px;
+}
+
+.inventory-secondary {
+  margin-block-start: var(--space-4);
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--nav-divider);
+}
+
+.inventory-app .inventory-nav .inventory-more {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .inventory-app button,
+  .inventory-auth button {
+    transition:
+      background-color var(--interaction-time) ease-out,
+      border-color var(--interaction-time) ease-out;
+  }
+}
+
+@media screen and (max-width: 640px) {
+  .inventory-main {
+    display: flex;
+    flex-direction: column;
+  }
+  .inventory-content {
+    padding-block-end: calc(5rem + env(safe-area-inset-bottom));
+  }
+  .inventory-nav {
+    position: fixed;
+    z-index: 3;
+    inset: auto 0 0;
+    padding: var(--space-1) var(--space-1)
+      max(var(--space-1), env(safe-area-inset-bottom));
+  }
+  .inventory-nav-group:first-child {
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    gap: 0;
+  }
+  .inventory-nav-group:first-child button,
+  .inventory-app .inventory-nav .inventory-more {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: var(--space-1) 0;
+    min-block-size: 50px;
+    gap: 2px;
+    font-size: 0.75rem;
+  }
+  .inventory-secondary {
+    position: absolute;
+    inset: auto 0 calc(100% - 1px);
+    max-height: 60dvh;
+    overflow-y: auto;
+    margin: 0;
+    padding: var(--space-3);
+    background: var(--navigation);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    box-shadow: var(--elevation-menu);
+  }
+  .inventory-secondary[data-open="false"] {
+    display: none;
+  }
+  .inventory-nav:has(.inventory-secondary [aria-current="page"])
+    .inventory-more {
+    color: var(--deep-green);
+    background: var(--selected);
+  }
+  .inventory-header {
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4);
+  }
+  .inventory-header h1 {
+    flex: 1;
+    font-size: 1rem;
+  }
+  .inventory-header .clinic-wordmark img {
+    width: 26px;
+    height: 26px;
+  }
+  .inventory-account {
+    max-width: 57%;
+    gap: 0;
+  }
+  .inventory-account button {
+    padding-inline: var(--space-2);
+    font-size: 0.8125rem;
+  }
 }
 
 body {
@@ -30,9 +323,7 @@ body {
   padding: 1.25rem;
   background: var(--canvas);
   color: var(--ink);
-  font:
-    1rem/1.5 system-ui,
-    sans-serif;
+  font: var(--type-body)/1.5 var(--font-ui);
 }
 
 .inventory-auth *,
@@ -47,13 +338,12 @@ body {
 
 .auth-header {
   padding: 1.1rem 1.5rem;
-  border-radius: 0.75rem 0.75rem 0 0;
-  background: var(--deep-green);
+  background: transparent;
 }
 
 .auth-header h1 {
   margin: 0;
-  color: white;
+  color: var(--deep-green);
   font-size: 1.125rem;
 }
 
@@ -71,8 +361,7 @@ body {
 
 .auth-panel {
   padding: 1.5rem;
-  border-top: 0;
-  border-radius: 0 0 0.75rem 0.75rem;
+  border-radius: 0;
 }
 
 .account-panel {
@@ -99,10 +388,109 @@ body {
   overflow-wrap: anywhere;
 }
 
-.sign-in-form,
 .workspace-form > fieldset {
   display: grid;
   gap: 0.75rem;
+}
+
+.inventory-auth.sign-in {
+  justify-items: stretch;
+  grid-template-columns: minmax(0, 27rem);
+  justify-content: center;
+  gap: 1.25rem;
+  padding: clamp(1rem, 5vw, 3rem);
+  background: var(--canvas);
+}
+
+.sign-in-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  color: var(--deep-green);
+  font-weight: 700;
+}
+
+.sign-in-brand img {
+  display: block;
+  border-radius: 0.5rem;
+}
+
+.sign-in-panel {
+  min-inline-size: 0;
+  padding: clamp(1.25rem, 5vw, 2rem);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+}
+
+.sign-in-panel h1 {
+  margin: 0 0 1.5rem;
+  font-size: clamp(2rem, 5vw, 2.5rem);
+  line-height: 1.1;
+  letter-spacing: -0.035em;
+}
+
+.sign-in-form {
+  display: grid;
+  row-gap: 0.4rem;
+}
+
+.sign-in-form > label:not(:first-child) {
+  margin-block-start: 0.65rem;
+}
+
+.inventory-auth .sign-in-form :is(input, button) {
+  min-block-size: 48px;
+  font-size: 1rem;
+}
+
+.sign-in-password {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.4rem;
+}
+
+.inventory-auth .sign-in-password button {
+  min-inline-size: 4.25rem;
+  color: var(--accent);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.inventory-auth .sign-in-password button:hover {
+  background: var(--rail);
+}
+
+.sign-in-form .workspace-primary {
+  margin-block-start: 0.85rem;
+}
+
+.sign-in-form [role="alert"] {
+  margin: 0;
+}
+
+.sign-in-help {
+  margin: 1.25rem 0 0;
+  padding-block-start: 1rem;
+  border-block-start: 1px solid var(--rule);
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.sign-in-status {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 36rem) {
+  .inventory-auth.sign-in {
+    align-content: start;
+    padding-block-start: clamp(2rem, 10vh, 5rem);
+  }
 }
 
 .workspace-form > fieldset {
@@ -259,7 +647,7 @@ body {
   margin-block-start: 1rem;
 }
 
-:is(.auth-panel, .workspace-form, .receiving) p[role="alert"] {
+:is(.auth-panel, .sign-in-form, .workspace-form, .receiving) p[role="alert"] {
   padding: 0.65rem 0.8rem;
   border: 1px solid #e9b8ae;
   border-radius: 0.45rem;
@@ -382,39 +770,8 @@ body {
   clip-path: inset(50%);
 }
 
-.inventory-nav-group {
-  display: grid;
-  gap: 0.25rem;
-  min-inline-size: 0;
-}
-
-.inventory-secondary {
-  margin-block-start: 0.5rem;
-  padding-block-start: 0.625rem;
-  border-block-start: 1px solid var(--rule);
-}
-
-.inventory-app .inventory-more {
-  display: none;
-}
-
-.inventory-header h1 {
-  min-inline-size: 0;
-  color: var(--deep-green);
-  letter-spacing: -0.02em;
-}
-
-.inventory-account {
-  min-inline-size: 0;
-}
-
-.inventory-account button:first-child {
-  min-inline-size: 0;
-  overflow-wrap: anywhere;
-}
-
 .inventory-content {
-  --page-title-size: clamp(1.5rem, 1.15rem + 1vw, 2rem);
+  --page-title-size: var(--type-title);
 }
 
 .inventory-content :is(.catalog, .receiving, .account-panel, .ops-view) > h2,
@@ -453,73 +810,7 @@ body {
   align-content: center;
 }
 
-.dashboard-view .ops-counts > [data-active="true"][data-type="OUT"],
-.dashboard-view
-  .ops-counts
-  > [data-active="true"][data-type="EXPIRED_WITH_STOCK"] {
-  background: #fcf0ed;
-}
-
-.dashboard-view .ops-counts > [data-active="true"][data-type="LOW"],
-.dashboard-view .ops-counts > [data-active="true"][data-type="NEAR_EXPIRY"] {
-  background: #fbf5e8;
-}
-
-.dashboard-view .ops-counts {
-  overflow: clip;
-}
-
-.dashboard-view .ops-counts button:focus-visible {
-  outline-offset: -4px;
-}
-
 @media (max-width: 640px) {
-  .inventory-nav {
-    z-index: 2;
-    flex-direction: column;
-    gap: 0;
-    padding-inline: 0.375rem;
-  }
-
-  .inventory-nav-group:first-child {
-    display: flex;
-    justify-content: space-between;
-    gap: 0.125rem;
-  }
-
-  .inventory-nav-group:first-child button {
-    flex: 1 1 auto;
-    min-inline-size: 44px;
-    font-size: 0.8125rem;
-    padding-inline: 0.3rem;
-  }
-
-  .inventory-app .inventory-more {
-    display: block;
-  }
-
-  .inventory-more[aria-expanded="true"],
-  .inventory-nav:has(.inventory-secondary [aria-current="page"])
-    .inventory-more {
-    background: var(--selected);
-    color: var(--deep-green);
-  }
-
-  .inventory-secondary {
-    position: absolute;
-    inset: auto 0.375rem calc(100% + 0.25rem);
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    margin: 0;
-    padding: 0.375rem;
-    border: 1px solid var(--control-rule);
-    border-radius: 0.75rem;
-    background: var(--surface);
-  }
-
-  .inventory-secondary[data-open="false"] {
-    display: none;
-  }
-
   .dashboard-heading > .ops-heading {
     flex: 1 0 100%;
     justify-content: flex-start;

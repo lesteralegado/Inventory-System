@@ -1,0 +1,59 @@
+:root {
+  color-scheme: light;
+  --ink: #1b2c30;
+  --muted: #4e6262;
+  --rule: #c8d2cb;
+  --surface: #fffefa;
+  --canvas: #f6f6ef;
+  --rail: #eaf0e9;
+  --selected: #d4eee2;
+  --accent: #116154;
+  --deep-green: #153d39;
+  --control-rule: #778b83;
+  --danger: #882f25;
+  --warning: #754e0e;
+  --navigation: #163b38;
+  --nav-text: #e2eee7;
+  --nav-divider: #416461;
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --font-ui: "Segoe UI", system-ui, sans-serif;
+  --type-small: 0.875rem;
+  --type-body: 1rem;
+  --type-section: 1.1875rem;
+  --type-title: clamp(1.625rem, 1.25rem + 1.25vw, 2.5rem);
+  --radius-control: 0.375rem;
+  --radius-panel: 0.5rem;
+  --elevation-menu: 0 8px 24px rgb(22 59 56 / 16%);
+  --icon-size: 1.125rem;
+  --interaction-time: 140ms;
+  accent-color: var(--accent);
+}
+
+.loading-rows {
+  padding: var(--space-4) 0;
+  color: var(--muted);
+  font-size: var(--type-small);
+}
+.loading-rows > div {
+  margin-top: var(--space-3);
+  border-top: 1px solid var(--rule);
+}
+.loading-rows i {
+  display: flex;
+  align-items: center;
+  height: 2.75rem;
+  border-bottom: 1px solid var(--rule);
+}
+.loading-rows i::before {
+  content: "";
+  width: min(35%, 12rem);
+  height: 0.55rem;
+  margin-inline: var(--space-3);
+  background: var(--rule);
+  border-radius: var(--radius-control);
+}

@@ -53,9 +53,9 @@
 }
 
 .transaction-detail {
-  padding: 1rem;
-  border: 1px solid var(--rule);
-  border-radius: 0.75rem;
+  padding: clamp(1rem, 2.4vw, 1.65rem);
+  border-block: 1px solid var(--control-rule);
+  background: var(--surface);
   overflow-wrap: anywhere;
 }
 
@@ -68,8 +68,17 @@
 .transaction-facts dd {
   margin: 0;
 }
+.transaction-facts > div {
+  border-block-start: 1px solid var(--rule);
+  padding-block-start: 0.5rem;
+}
+.transaction-facts dd {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
 .transaction-facts dt {
-  font-weight: 650;
+  color: var(--muted);
+  font-size: 0.8125rem;
 }
 
 .transaction-detail details {
@@ -79,4 +88,6 @@
 .transaction-detail summary {
   cursor: pointer;
   width: fit-content;
+  min-height: 44px;
+  align-content: center;
 }

@@ -123,8 +123,26 @@ export function ScanButton({
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" disabled={disabled} onClick={() => setOpen(true)}>
-        Scan with camera
+      <button
+        className="scan-action"
+        aria-label="Scan with camera"
+        type="button"
+        disabled={disabled}
+        onClick={() => setOpen(true)}
+      >
+        <svg
+          viewBox="0 0 24 24"
+          width="18"
+          height="18"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          aria-hidden="true"
+        >
+          <path d="M3 8V4h4m10 0h4v4m0 8v4h-4M7 20H3v-4M7 8v8m3-8v8m4-8v8m3-8v8" />
+        </svg>
+        <span className="scan-label">Scan with camera</span>
+        <span className="scan-short-label" aria-hidden="true">Scan</span>
       </button>
       {open && (
         <CameraScanner
@@ -232,7 +250,13 @@ function CameraScanner({
       ) : (
         <p>Center the barcode or QR code in the camera view.</p>
       )}
-      <video ref={video} muted playsInline aria-label="Camera preview" />
+      <video
+        ref={video}
+        hidden={Boolean(error)}
+        muted
+        playsInline
+        aria-label="Camera preview"
+      />
     </dialog>
   );
 }

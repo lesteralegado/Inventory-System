@@ -11,12 +11,47 @@
   gap: 0.75rem;
 }
 
+.movement-panel form {
+  width: min(100%, 46rem);
+  min-inline-size: 0;
+}
+
 .movement-fields,
 .approval-requests li {
-  padding: 1rem;
-  border: 1px solid var(--rule);
-  border-radius: 0.75rem;
-  background: var(--surface);
+  width: 100%;
+  padding-block: 1rem;
+  border-block-start: 1px solid var(--rule);
+}
+
+.movement-panel form .movement-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  align-items: start;
+}
+
+.movement-panel form :is(.movement-actions, .movement-balance) {
+  grid-column: 1 / -1;
+}
+
+.movement-balance {
+  display: flex;
+  width: 100%;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  padding: 0.75rem;
+  background: var(--rail);
+  font-variant-numeric: tabular-nums;
+}
+
+.movement-balance p,
+.approval-requests :is(h3, p) {
+  margin: 0;
+}
+
+.approval-requests h3 span {
+  display: block;
+  margin-block-start: 0.15rem;
+  font-size: 0.875rem;
+  font-weight: 500;
 }
 
 .movement-fields .ops-field {

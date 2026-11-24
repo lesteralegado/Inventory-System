@@ -1,0 +1,68 @@
+.inventory-content .account-panel {
+  width: 100%;
+  max-inline-size: 60rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.account-onboarding p {
+  max-width: 60ch;
+}
+
+.inventory-content .account-panel + .account-panel {
+  margin-block-start: 2.5rem;
+}
+
+.account-panel .workspace-form {
+  max-inline-size: 46rem;
+  padding-block: 1rem;
+}
+
+.inventory-content .account-panel details {
+  margin: 0;
+  padding: 0.3rem 0;
+  border: 0;
+  border-block-end: 1px solid var(--rule);
+  border-radius: 0;
+  background: transparent;
+}
+
+.account-panel details[open] > summary {
+  color: var(--accent);
+}
+
+.account-panel details > summary {
+  font-weight: 650;
+}
+
+.account-summary {
+  display: inline-grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.1rem 1rem;
+  width: calc(100% - 2rem);
+  vertical-align: middle;
+  padding-block: 0.4rem;
+}
+
+.account-summary > span {
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+@media (min-width: 54rem) {
+  .account-summary {
+    grid-template-columns: 1fr 1.35fr 1fr;
+    align-items: baseline;
+  }
+
+  .account-panel .workspace-form fieldset {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .account-panel .workspace-form fieldset > :is(button, p) {
+    grid-column: 1 / -1;
+  }
+}

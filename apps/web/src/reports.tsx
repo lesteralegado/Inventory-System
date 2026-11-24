@@ -101,7 +101,7 @@ function ReportTable({
 }) {
   return (
     <div
-      className="ops-table report-table"
+      className="ops-table report-table mobile-card-table"
       role="region"
       aria-label={label}
       tabIndex={0}
@@ -132,8 +132,8 @@ function ReportTable({
                 (row.destination ?? "")
               }
             >
-              {columns.map(([key]) => (
-                <td key={key} data-numeric={numeric(key)}>
+              {columns.map(([key, title]) => (
+                <td key={key} data-column={title} data-numeric={numeric(key)}>
                   {cell(key, row[key])}
                 </td>
               ))}
@@ -391,7 +391,7 @@ export default function Reports({ canExport }: { canExport: boolean }) {
           </div>
         )}
       </div>
-      <nav className="report-tabs" aria-label="Report types">
+      <nav className="report-tabs ledger-tabs" aria-label="Report types">
         {(Object.keys(definitions) as Report[])
           .filter((tab) => tab !== "adjustments" || canExport)
           .map((tab) => (

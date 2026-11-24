@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ActionForm, api } from "./forms.js";
+import "./accounts.css";
 
 const roles = ["ADMIN", "MANAGER", "STAFF", "VIEWER"] as const;
 
@@ -45,14 +46,14 @@ export function FirstLogin({
   }, [user.must_change_password]);
   if (user.must_change_password)
     return (
-      <section>
+      <section className="account-onboarding">
         <h2>Change your temporary password</h2>
         <p>Sign in with your new password after saving it.</p>
         <PasswordChange onChanged={() => onChange(null)} />
       </section>
     );
   return (
-    <section>
+    <section className="account-onboarding">
       <h2>Privacy notice</h2>
       <p>
         Clinic Inventory processes staff names, email addresses, phone numbers
@@ -61,6 +62,7 @@ export function FirstLogin({
         assigned roles.
       </p>
       {error && <p role="alert">{error}</p>}
+      {!notice && !error && <p role="status">Loading privacy notice…</p>}
       {notice && (
         <>
           <p>
@@ -217,6 +219,7 @@ function TemporaryPassword() {
 
 function UserManagement({ currentId }: { currentId: string }) {
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   useEffect(() => {
     let canceled = false;
@@ -226,6 +229,9 @@ function UserManagement({ currentId }: { currentId: string }) {
       })
       .catch(() => {
         if (!canceled) setError("Unable to load user accounts.");
+      })
+      .finally(() => {
+        if (!canceled) setLoading(false);
       });
     return () => {
       canceled = true;
@@ -242,24 +248,41 @@ function UserManagement({ currentId }: { currentId: string }) {
     <section className="account-panel">
       <h2>User management</h2>
       {error && <p role="alert">{error}</p>}
-      <ActionForm
-        label="Create user"
-        reset
-        action={async (data) => {
-          save(await api<Account>("/users", "POST", Object.fromEntries(data)));
-        }}
-      >
-        <NameField />
-        <EmailField />
-        <RoleField role="VIEWER" />
-        <TemporaryPassword />
-      </ActionForm>
+      <details className="account-create">
+        <summary>Add a user</summary>
+        <ActionForm
+          label="Create user"
+          reset
+          action={async (data) => {
+            save(
+              await api<Account>("/users", "POST", Object.fromEntries(data)),
+            );
+          }}
+        >
+          <NameField />
+          <EmailField />
+          <RoleField role="VIEWER" />
+          <TemporaryPassword />
+        </ActionForm>
+      </details>
+      {loading && <p role="status">Loading user accounts…</p>}
+      {!loading && !error && accounts.length === 0 && (
+        <p>No user accounts found.</p>
+      )}
       {accounts.map((account) => (
         <details key={account.id}>
           <summary>
-            {account.full_name} ({account.email}) ·{" "}
-            {account.is_active ? "Active" : "Inactive"}
+            <span className="account-summary">
+              <strong>{account.full_name}</strong>
+              <span>{account.email}</span>
+              <span>
+                {account.role} · {account.is_active ? "Active" : "Inactive"}
+              </span>
+            </span>
           </summary>
+          {account.id === currentId && (
+            <p>You can edit your details in My profile.</p>
+          )}
           {account.id !== currentId && (
             <>
               <ActionForm

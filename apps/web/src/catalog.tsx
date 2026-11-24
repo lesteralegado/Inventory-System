@@ -185,7 +185,7 @@ export function Catalog({ editable }: { editable: boolean }) {
   return (
     <section className="catalog" aria-label="Catalog">
       <h2>Catalog</h2>
-      <nav aria-label="Catalog sections">
+      <nav className="ledger-tabs" aria-label="Catalog sections">
         <button aria-pressed={tab === "items"} onClick={() => setTab("items")}>
           Items
         </button>
@@ -203,8 +203,16 @@ export function Catalog({ editable }: { editable: boolean }) {
         <ReferenceList key={tab} path={tab} editable={editable} />
       ) : (
         <>
-          <h3>Items</h3>
-          <form onSubmit={search}>
+          <div className="catalog-register-heading">
+            <h3>Items</h3>
+            {items && (
+              <span>
+                {items.meta.total.toLocaleString("en-PH")}{" "}
+                {items.meta.total === 1 ? "record" : "records"}
+              </span>
+            )}
+          </div>
+          <form className="ops-filters" onSubmit={search}>
             <label>
               Search items{" "}
               <input name="q" maxLength={200} defaultValue={filter.q} />
@@ -237,7 +245,7 @@ export function Catalog({ editable }: { editable: boolean }) {
               />{" "}
               Include inactive
             </label>
-            <button>Search</button>
+            <button className="ops-primary">Search</button>
           </form>
           <ActionForm
             label="Look up code"
@@ -273,7 +281,7 @@ export function Catalog({ editable }: { editable: boolean }) {
           {error && <p role="alert">{error}</p>}
           {items &&
             (items.data.length ? (
-              <div className="catalog-table">
+              <div className="catalog-table mobile-card-table">
                 <table>
                   <thead>
                     <tr>
@@ -288,17 +296,29 @@ export function Catalog({ editable }: { editable: boolean }) {
                     {items.data.map((item) => (
                       <tr key={item.id}>
                         <td>
-                          <button onClick={() => open(item.id)}>
+                          <button
+                            className="ops-item"
+                            onClick={() => open(item.id)}
+                          >
                             {item.name}
                           </button>
                         </td>
-                        <td>{item.sku}</td>
-                        <td>{item.category_name}</td>
-                        <td>{item.on_hand}</td>
-                        <td>
-                          {item.is_active
-                            ? stockLabel[item.status]
-                            : "Inactive"}
+                        <td data-column="SKU">{item.sku}</td>
+                        <td data-column="Category">{item.category_name}</td>
+                        <td data-column="On hand">
+                          {item.on_hand.toLocaleString("en-PH")}
+                        </td>
+                        <td data-column="Status">
+                          <span
+                            className="ops-status"
+                            data-type={
+                              item.is_active ? item.status : "inactive"
+                            }
+                          >
+                            {item.is_active
+                              ? stockLabel[item.status]
+                              : "Inactive"}
+                          </span>
                         </td>
                       </tr>
                     ))}
@@ -602,7 +622,7 @@ export function ItemPanel({
   );
   const today = clinicDay.format(new Date());
   return (
-    <section>
+    <section className="item-record">
       <header className="item-detail-heading">
         <div>
           <h3>{item.name}</h3>
@@ -793,7 +813,7 @@ function ReferenceList({
     record.name.toLowerCase().includes(search.trim().toLowerCase()),
   );
   return (
-    <section>
+    <section className="catalog-reference">
       <h3>{title}</h3>
       {path === "/suppliers" && (
         <label>

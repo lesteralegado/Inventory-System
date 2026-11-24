@@ -25,7 +25,7 @@ export default function ItemImport() {
   const [opening, setOpening] = useState(false);
   return (
     <div className="ops-view">
-      <nav className="import-modes" aria-label="Import type">
+      <nav className="import-modes ledger-tabs" aria-label="Import type">
         <button aria-pressed={!opening} onClick={() => setOpening(false)}>
           Item catalog
         </button>
@@ -195,7 +195,7 @@ function CsvImport({ opening }: { opening: boolean }) {
             {count} valid {count === 1 ? "row" : "rows"} · {invalid} invalid
           </p>
           {invalid > 0 && (
-            <div className="ops-table">
+            <div className="ops-table mobile-card-table">
               <table>
                 <caption>Rows that need correction</caption>
                 <thead>
@@ -208,9 +208,9 @@ function CsvImport({ opening }: { opening: boolean }) {
                 <tbody>
                   {preview.errors.map(({ row, field, message }, index) => (
                     <tr key={index} className="item-import-error">
-                      <td>{row}</td>
-                      <td>{field}</td>
-                      <td>{message}</td>
+                      <td data-column="Row">{row}</td>
+                      <td data-column="Field">{field}</td>
+                      <td data-column="Error">{message}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -218,7 +218,7 @@ function CsvImport({ opening }: { opening: boolean }) {
             </div>
           )}
           {count > 0 && (
-            <div className="ops-table">
+            <div className="ops-table mobile-card-table">
               <table>
                 <caption>Valid rows</caption>
                 <thead>
@@ -248,15 +248,19 @@ function CsvImport({ opening }: { opening: boolean }) {
                       unit_cost_centavos,
                     }) => (
                       <tr key={row} className="item-import-valid">
-                        <td>{row}</td>
-                        <td>{sku}</td>
-                        <td>{name}</td>
+                        <td data-column="Row">{row}</td>
+                        <td data-column="SKU">{sku}</td>
+                        <td data-column="Item">{name}</td>
                         {opening && (
                           <>
-                            <td>{batch_number}</td>
-                            <td>{expiry_date ?? "No expiry"}</td>
-                            <td>{quantity}</td>
-                            <td>{unit_cost_centavos}</td>
+                            <td data-column="Batch">{batch_number}</td>
+                            <td data-column="Expiry">
+                              {expiry_date ?? "No expiry"}
+                            </td>
+                            <td data-column="Quantity">{quantity}</td>
+                            <td data-column="Unit cost (centavos)">
+                              {unit_cost_centavos}
+                            </td>
                           </>
                         )}
                       </tr>

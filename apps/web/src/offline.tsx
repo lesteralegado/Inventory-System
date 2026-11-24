@@ -108,20 +108,15 @@ function OfflineStock() {
   return (
     <div className="inventory-app">
       <header className="inventory-header">
-        <h1>Clinic Inventory</h1>
+        <h1 className="clinic-wordmark">
+          <img src="/clinic-192.png" alt="" width="32" height="32" />
+          Clinic Inventory
+        </h1>
       </header>
       <main className="ops-view offline-stock">
         <p className="ops-message" role="status">
           You are offline. Connect to save changes.
         </p>
-        <fieldset disabled>
-          <legend>Stock actions</legend>
-          {["Receive", "Issue", "Adjust", "Dispose", "Approve"].map((label) => (
-            <button key={label} type="button">
-              {label}
-            </button>
-          ))}
-        </fieldset>
         <h2>Stock</h2>
         {snapshot ? (
           <>
@@ -140,11 +135,19 @@ function OfflineStock() {
               </p>
             )}
             {snapshot.rows.length ? (
-              <ul className="ops-list">
+              <ul className="offline-records">
                 {snapshot.rows.map((row) => (
                   <li key={row.sku}>
-                    <strong>{row.name}</strong> ({row.sku}) · {row.on_hand}{" "}
-                    {row.unit} · {row.status}
+                    <div>
+                      <strong>{row.name}</strong>
+                      <small>{row.sku}</small>
+                    </div>
+                    <div>
+                      <strong>
+                        {row.on_hand} {row.unit}
+                      </strong>
+                      <small>{row.status}</small>
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -155,6 +158,14 @@ function OfflineStock() {
         ) : (
           <p>Connect to load the latest stock.</p>
         )}
+        <fieldset disabled>
+          <legend>Stock actions</legend>
+          {["Receive", "Issue", "Adjust", "Dispose", "Approve"].map((label) => (
+            <button key={label} type="button">
+              {label}
+            </button>
+          ))}
+        </fieldset>
       </main>
     </div>
   );

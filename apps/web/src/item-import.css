@@ -20,10 +20,9 @@
 }
 
 .item-import-upload {
-  padding: 1rem;
-  border: 1px dashed var(--control-rule, #82968c);
-  border-radius: 0.75rem;
-  background: var(--surface, white);
+  padding: clamp(1rem, 2.5vw, 1.75rem);
+  border: 1px dashed var(--control-rule);
+  background: var(--rail);
 }
 
 .item-import .ops-table {
@@ -60,14 +59,44 @@
   }
 }
 
-.import-modes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
+.item-import > p {
+  max-inline-size: 68ch;
 }
-
-.inventory-app .import-modes button[aria-pressed="true"] {
-  background: var(--accent);
+.item-import-upload .ops-field {
+  width: 100%;
+}
+.item-import-upload:focus-within {
+  border-style: solid;
   border-color: var(--accent);
-  color: white;
+}
+.item-import-upload input::file-selector-button {
+  border: 1px solid var(--control-rule);
+  background: var(--surface);
+  padding: 0.45rem 0.6rem;
+  margin-inline-end: 0.6rem;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.item-import .ops-table caption {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+}
+.item-import tr.item-import-valid {
+  color: var(--ink);
+  background: var(--surface);
+}
+.item-import tr.item-import-valid td:first-child {
+  color: var(--accent);
+  font-weight: 650;
+}
+@media screen and (max-width: 639px) {
+  .item-import .ops-table td[data-column] {
+    border: 0;
+    padding-block: 0.25rem;
+  }
+  .item-import .ops-table tr {
+    padding-block: 0.5rem;
+  }
 }

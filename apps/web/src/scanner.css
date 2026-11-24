@@ -1,15 +1,34 @@
 ﻿.camera-scanner {
   box-sizing: border-box;
   inset: 0;
-  width: 100%;
-  height: 100%;
-  max-width: none;
-  max-height: none;
-  margin: 0;
-  padding: clamp(1rem, 4vw, 3rem);
-  border: 0;
-  background: #11231e;
-  color: #fff;
+  width: min(36rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+  padding: clamp(1rem, 3vw, 1.75rem);
+  border: 1px solid var(--rule);
+  border-radius: 0.75rem;
+  background: var(--surface);
+  color: var(--ink);
+  overflow: auto;
+}
+
+.camera-scanner::backdrop {
+  background: rgb(10 28 25 / 72%);
+}
+
+.inventory-app .scan-action {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.scan-action svg {
+  flex: none;
+}
+
+.scan-short-label {
+  display: none;
 }
 
 .camera-scanner header {
@@ -21,9 +40,16 @@
 
 .camera-scanner video {
   display: block;
-  max-width: 100%;
-  max-height: 75%;
+  width: 100%;
+  max-height: 58dvh;
+  aspect-ratio: 4 / 3;
+  object-fit: contain;
+  background: var(--deep-green);
   margin: auto;
+}
+
+.camera-scanner video[hidden] {
+  display: none;
 }
 
 .global-item-search {
@@ -43,6 +69,18 @@
 }
 
 @media (max-width: 44rem) {
+  .global-item-search .scan-action {
+    min-inline-size: 44px;
+  }
+
+  .global-item-search .scan-label {
+    display: none;
+  }
+
+  .global-item-search .scan-short-label {
+    display: inline;
+  }
+
   .inventory-app .inventory-header {
     flex-wrap: wrap;
   }

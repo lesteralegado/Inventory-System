@@ -385,7 +385,7 @@ function ReceiptForm({
               </>
             )}
           </dl>
-          <ol>
+          <ol className="receipt-lines">
             {draft.lines.map((line, index) => {
               const choice = choices[lineKeys[index]!];
               const exists = choice?.batches.some(
@@ -395,15 +395,22 @@ function ReceiptForm({
               );
               return (
                 <li key={lineKeys[index]}>
-                  {choice?.item.name} · {line.batch_number}
-                  {exists ? "" : " (new batch)"} · {line.quantity} ×{" "}
-                  {money(BigInt(line.unit_cost_centavos))}
-                  {line.expiry_date && ` · Expires ${line.expiry_date}`}
+                  <div>
+                    <strong>{choice?.item.name}</strong>
+                    <span>
+                      Batch {line.batch_number}
+                      {exists ? "" : " (new batch)"}
+                      {line.expiry_date && ` · Expires ${line.expiry_date}`}
+                    </span>
+                  </div>
+                  <span>
+                    {line.quantity} × {money(BigInt(line.unit_cost_centavos))}
+                  </span>
                 </li>
               );
             })}
           </ol>
-          <p>
+          <p className="receipt-total">
             Total value <strong>{total(draft.lines)}</strong>
           </p>
           <div className="receipt-controls">
@@ -517,8 +524,10 @@ function ReceivingLine({
     <fieldset>
       <legend>Line {index + 1}</legend>
       {selected ? (
-        <p>
-          {selected.name} ({selected.sku}){" "}
+        <p className="receipt-selected">
+          <strong>
+            {selected.name} ({selected.sku})
+          </strong>
           <button
             type="button"
             onClick={() => {
@@ -678,7 +687,7 @@ function ReceiptView({ receipt }: { receipt: SavedReceipt }) {
           </tbody>
         </table>
       </div>
-      <p>
+      <p className="receipt-total">
         Total value <strong>{total(receipt.lines)}</strong>
       </p>
       <div className="receipt-controls">

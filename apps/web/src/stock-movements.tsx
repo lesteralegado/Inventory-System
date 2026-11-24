@@ -1,4 +1,5 @@
-﻿import { adjustmentReasons, disposalReasons } from "@clinic-inventory/shared";
+import { LoadingRows } from "./loading-rows.js";
+import { adjustmentReasons, disposalReasons } from "@clinic-inventory/shared";
 import { useEffect, useState, type FormEvent } from "react";
 import type { ItemDetail } from "./catalog.js";
 import { api } from "./forms.js";
@@ -360,11 +361,7 @@ export function Approvals({
           </button>
         </div>
       )}
-      {!rows && !error && (
-        <p className="ops-message" role="status">
-          Loading approvals…
-        </p>
-      )}
+      {!rows && !error && <LoadingRows label="approvals" />}
       {visibleRows?.length === 0 && (
         <p className="ops-message">No {status.toLowerCase()} requests.</p>
       )}

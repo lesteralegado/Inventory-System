@@ -1,3 +1,4 @@
+import { LoadingRows } from "./loading-rows.js";
 import { useEffect, useRef, useState } from "react";
 import { allReferences, ItemPanel, type ItemDetail } from "./catalog.js";
 import { ActionForm, api } from "./forms.js";
@@ -128,9 +129,7 @@ function Wait({
       <button onClick={retry}>Try again</button>
     </div>
   ) : (
-    <p className="ops-message" role="status">
-      Loading {label}…
-    </p>
+    <LoadingRows label={label} />
   );
 }
 
@@ -214,80 +213,83 @@ export function Dashboard({
         <Wait {...result} label="dashboard" />
       ) : (
         <>
-          <div
-            className="ops-counts"
-            role="group"
-            aria-label="Stock alert counts"
-          >
-            {alertTypes.map((type) => (
-              <button
-                key={type}
-                data-type={type}
-                data-active={data.counts[type] > 0}
-                onClick={() => openAlerts(type)}
+          <div className="dashboard-register">
+            <section
+              aria-labelledby="stock-alert-summary-title"
+              className="dashboard-summary"
+            >
+              <h3 id="stock-alert-summary-title">Stock alerts</h3>
+              <div
+                className="alert-register"
+                role="group"
+                aria-label="Stock alert counts"
               >
-                <span>{alertLabels[type]}</span>
-                <strong>{data.counts[type]}</strong>
-                {type === "NEAR_EXPIRY" && (
-                  <span className="ops-muted">
-                    Within {data.near_expiry_days} days
-                  </span>
-                )}
-              </button>
-            ))}
-          </div>
-          <div className="ops-columns">
-            <section>
+                {alertTypes.map((type) => (
+                  <button
+                    key={type}
+                    data-type={type}
+                    data-active={data.counts[type] > 0}
+                    onClick={() => openAlerts(type)}
+                  >
+                    <span>
+                      {alertLabels[type]}
+                      {type === "NEAR_EXPIRY" && (
+                        <small>Within {data.near_expiry_days} days</small>
+                      )}
+                    </span>
+                    <strong>{data.counts[type].toLocaleString("en-PH")}</strong>
+                  </button>
+                ))}
+              </div>
+            </section>
+            <section className="dashboard-attention">
               <div className="ops-section-heading">
                 <h3>Needs attention</h3>
                 <button onClick={() => openAlerts("")}>All alerts</button>
               </div>
               <AlertList alerts={data.alerts} openItem={openItem} />
             </section>
-            <section>
-              <div className="ops-section-heading">
-                <h3>Recent movements</h3>
-                <button onClick={openTransactions}>View history</button>
-              </div>
-              {data.transactions.length ? (
-                <ul className="ops-list">
-                  {data.transactions.map((movement) => (
-                    <li key={movement.id}>
-                      <div>
-                        {movement.receipt_id ? (
-                          <a
-                            className="ops-item"
-                            href={`?receipt=${encodeURIComponent(movement.receipt_id)}`}
-                          >
-                            {movement.item_name}
-                          </a>
-                        ) : (
-                          <strong>{movement.item_name}</strong>
-                        )}
-                        <span className="ops-muted">
-                          {movement.performed_by_name} ·{" "}
-                          {date(movement.occurred_at)}
-                        </span>
-                      </div>
-                      <div className="ops-list-status">
-                        <span>
-                          {movementLabels[movement.txn_type] ??
-                            movement.txn_type}{" "}
-                          {movement.qty_change > 0 ? "+" : ""}
-                          {movement.qty_change}
-                        </span>
-                        <span className="ops-muted">
-                          {movement.batch_number}
-                        </span>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="ops-message">No stock movements recorded.</p>
-              )}
-            </section>
           </div>
+          <section>
+            <div className="ops-section-heading">
+              <h3>Recent movements</h3>
+              <button onClick={openTransactions}>View history</button>
+            </div>
+            {data.transactions.length ? (
+              <ul className="ops-list">
+                {data.transactions.map((movement) => (
+                  <li key={movement.id}>
+                    <div>
+                      {movement.receipt_id ? (
+                        <a
+                          className="ops-item"
+                          href={`?receipt=${encodeURIComponent(movement.receipt_id)}`}
+                        >
+                          {movement.item_name}
+                        </a>
+                      ) : (
+                        <strong>{movement.item_name}</strong>
+                      )}
+                      <span className="ops-muted">
+                        {movement.performed_by_name} ·{" "}
+                        {date(movement.occurred_at)}
+                      </span>
+                    </div>
+                    <div className="ops-list-status">
+                      <span>
+                        {movementLabels[movement.txn_type] ?? movement.txn_type}{" "}
+                        {movement.qty_change > 0 ? "+" : ""}
+                        {movement.qty_change}
+                      </span>
+                      <span className="ops-muted">{movement.batch_number}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="ops-message">No stock movements recorded.</p>
+            )}
+          </section>
         </>
       )}
     </section>
@@ -332,7 +334,7 @@ export function Alerts({
     api<Page<Alert>>,
   );
   return (
-    <section className="ops-view">
+    <section className="ops-view alerts-view">
       <h2>Stock alerts</h2>
       <label className="ops-field">
         Alert type
@@ -694,7 +696,7 @@ export function ClinicSettings({
   const [saved, setSaved] = useState<Settings>();
   const data = saved ?? result.data;
   return (
-    <section className="ops-view">
+    <section className="ops-view settings-view">
       <h2>Clinic settings</h2>
       {!data ? (
         <Wait {...result} label="clinic settings" />
@@ -731,7 +733,8 @@ export function ClinicSettings({
               onSaved(updated.clinic_name);
             }}
           >
-            <div className="ops-settings">
+            <fieldset className="ops-settings">
+              <legend>Clinic details</legend>
               <label className="ops-field">
                 Clinic name
                 <input
@@ -760,6 +763,9 @@ export function ClinicSettings({
                   required
                 />
               </label>
+            </fieldset>
+            <fieldset className="ops-settings">
+              <legend>Stock thresholds</legend>
               <label className="ops-field">
                 Near-expiry window (days)
                 <input
@@ -793,7 +799,7 @@ export function ClinicSettings({
                   required
                 />
               </label>
-            </div>
+            </fieldset>
           </ActionForm>
         </>
       )}

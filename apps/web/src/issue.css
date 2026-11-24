@@ -6,12 +6,51 @@
 .issue-stock .issue-fields,
 .issue-review {
   display: grid;
-  justify-items: start;
-  gap: 0.85rem;
+  gap: 1rem;
 }
 
 .issue-fields .ops-field {
-  width: min(100%, 30rem);
+  width: 100%;
+}
+
+.issue-stock .issue-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  min-inline-size: 0;
+  margin: 1.2rem 0;
+  padding: 1rem 0 0;
+  border: 0;
+  border-block-start: 1px solid var(--rule);
+}
+
+.issue-fields legend {
+  color: var(--deep-green);
+  font-size: 1.1rem;
+  font-weight: 700;
+  padding-inline: 0 0.75rem;
+}
+
+.issue-fields > :is(p, button) {
+  grid-column: 1 / -1;
+}
+
+.issue-fields > button {
+  justify-self: start;
+}
+
+.issue-fields p,
+.issue-review p {
+  margin: 0;
+}
+
+.issue-allocation {
+  padding: 0.75rem;
+  background: var(--rail);
+  font-variant-numeric: tabular-nums;
+}
+
+.issue-stock .issue-review {
+  border-block-start: 1px solid var(--rule);
+  padding-block-start: 1rem;
 }
 
 .issue-review .ops-table {

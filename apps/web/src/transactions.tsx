@@ -1,4 +1,5 @@
-﻿import { useEffect, useRef, useState } from "react";
+import { LoadingRows } from "./loading-rows.js";
+import { useEffect, useRef, useState } from "react";
 import { ActionForm, api } from "./forms.js";
 import "./transactions.css";
 
@@ -270,7 +271,7 @@ export default function Transactions({
           {error} <button onClick={reload}>Try again</button>
         </p>
       )}
-      {!data && !error && <p role="status">Loading transactions…</p>}
+      {!data && !error && <LoadingRows label="transactions" />}
       {data && data.data.length === 0 && (
         <p className="ops-message">No transactions match these filters.</p>
       )}
@@ -430,7 +431,7 @@ export default function Transactions({
             </p>
           )}
           {!detail && !detailError && (
-            <p role="status">Loading transaction details…</p>
+            <LoadingRows label="transaction details" />
           )}
           {detail && (
             <>
