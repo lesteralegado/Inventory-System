@@ -3,7 +3,7 @@ import type { Pool } from "pg";
 import { z } from "zod";
 import { alertTypes, createStock } from "./stock.js";
 
-const page = z.object({
+const page = z.strictObject({
   page: z.coerce.number().int().min(1).max(21474836).default(1),
   page_size: z.coerce.number().int().min(1).max(100).default(25),
 });

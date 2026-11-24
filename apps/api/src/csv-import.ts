@@ -106,7 +106,7 @@ export function createCsvImportRoutes<T>({
         }).formData();
         const file = parts.get("file");
         if (
-          parts.getAll("file").length !== 1 ||
+          Array.from(parts.keys()).length !== 1 ||
           typeof file !== "object" ||
           !file ||
           !/\.csv$/i.test(file.name)

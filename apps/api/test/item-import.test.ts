@@ -61,14 +61,24 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
   });
 
   it("restricts the template and rejects oversized or non-CSV uploads", async () => {
-    const viewer = request.agent(app);
-    await viewer
-      .post("/api/v1/auth/login")
-      .send({ email: "import-viewer@example.test", password })
-      .expect(200);
-    await viewer.get("/api/v1/import/items/template").expect(403);
-
-    const manager = request.agent(app);
+    const importApp = testApp();
+    const denied = [];
+    for (const email of [
+      "import-viewer@example.test",
+      "issue-staff@example.test",
+    ]) {
+      const agent = request.agent(importApp);
+      const login = await agent
+        .post("/api/v1/auth/login")
+        .send({ email, password })
+        .expect(200);
+      const csrf = (login.headers["set-cookie"] as unknown as string[])
+        .find((cookie) => cookie.startsWith("csrf="))!
+        .split(";")[0]!
+        .slice(5);
+      denied.push({ agent, csrf });
+    }
+    const manager = request.agent(importApp);
     const login = await manager
       .post("/api/v1/auth/login")
       .send({ email: "import@example.test", password })
@@ -77,14 +87,58 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
       .find((cookie) => cookie.startsWith("csrf="))!
       .split(";")[0]!
       .slice(5);
-    const upload = () =>
-      manager.post("/api/v1/import/items/preview").set("X-CSRF-Token", csrf);
-    await upload()
-      .attach("file", Buffer.from('{"wrong":true}'), "items.csv")
-      .expect(400);
-    await upload()
-      .attach("file", Buffer.alloc(5_000_001, 65), "items.csv")
-      .expect(413);
+    for (const path of [
+      "/api/v1/import/items",
+      "/api/v1/import/opening-stock",
+    ]) {
+      for (const { agent, csrf: deniedToken } of denied) {
+        await agent.get(path + "/template").expect(403);
+        await agent
+          .post(path + "/preview")
+          .set("X-CSRF-Token", deniedToken)
+          .expect(403);
+        await agent
+          .post(path + "/" + randomUUID() + "/commit")
+          .set("X-CSRF-Token", deniedToken)
+          .send({ exclude_invalid: false })
+          .expect(403);
+      }
+      const template = await manager.get(path + "/template").expect(200);
+      const headings = Buffer.isBuffer(template.body)
+        ? template.body.toString("utf8").trim()
+        : template.text.trim();
+      const upload = () =>
+        manager.post(path + "/preview").set("X-CSRF-Token", csrf);
+      await upload()
+        .attach("file", Buffer.from('{"wrong":true}'), "items.csv")
+        .expect(400);
+      await upload()
+        .field("unexpected", "value")
+        .attach("file", Buffer.from(headings + "\r\n,\r\n"), "items.csv")
+        .expect(400);
+      await upload()
+        .attach("file", Buffer.alloc(5_000_001, 65), "items.csv")
+        .expect(413);
+    }
+  });
+
+  it("allows stock reads for staff and rejects unknown stock filters", async () => {
+    const staff = request.agent(testApp());
+    await staff
+      .post("/api/v1/auth/login")
+      .send({ email: "issue-staff@example.test", password })
+      .expect(200);
+    for (const path of ["stock", "stock/batches", "alerts"]) {
+      await staff
+        .get("/api/v1/" + path)
+        .query({ page: 1 })
+        .expect(200);
+      const invalid = await staff
+        .get("/api/v1/" + path)
+        .query({ unknown_filter: "value" })
+        .expect(400);
+      expect(invalid.body.error.code).toBe("VALIDATION_ERROR");
+    }
   });
 
   it("previews 50 valid and two invalid rows, requires exclusion, and rolls back on a new conflict", async () => {
