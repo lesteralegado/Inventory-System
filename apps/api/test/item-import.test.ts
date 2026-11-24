@@ -37,6 +37,7 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
       "0003_operational_stock",
       "0004_stock_approvals",
       "0005_transaction_reversals",
+      "0006_login_history",
     ]) {
       await database.query(
         await readFile(

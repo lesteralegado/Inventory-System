@@ -69,6 +69,7 @@ On merge to `main`:
 - Error tracking (Sentry or equivalent) for API and frontend, with personal data scrubbed.
 - Daily digest email is also a health signal: if it does not arrive, the scheduler is down.
 - Log retention: 90 days.
+- Keep PostgreSQL `login_history` for two years. Before pilot use, schedule a daily job under the database owner to run `DELETE FROM login_history WHERE occurred_at < CURRENT_TIMESTAMP - INTERVAL '2 years';`. Verify the job on staging and confirm the API role has insert-only access. The `accepted` outcome means credentials were verified. The operational `login_succeeded` event confirms the session was saved.
 
 ## 8. Operations runbook (summary)
 

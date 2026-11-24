@@ -95,6 +95,7 @@ export function createAuth(database: Pool, secret: string, secure: boolean) {
       const result = await users.authenticate(
         input.data.email,
         input.data.password,
+        res.get("X-Request-ID"),
       );
       if (result.kind !== "valid") {
         console.info({

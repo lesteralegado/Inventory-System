@@ -102,7 +102,7 @@
 
 - Spec reference: Security and Compliance section 4 and Deployment section 7.
 - Question: Which storage should retain login records for two years when general application logs are retained for 90 days?
-- Option chosen (temporary): Emit credential-free operational events in application logs. Treat durable login history and its two-year retention as a separate outstanding security acceptance item.
+- Option chosen (temporary): Keep operational event logs on the general schedule and retain credential verification outcomes in the restricted PostgreSQL login history table. Before pilot use, the database owner must schedule deletion of login history older than two years. The application role only inserts records.
 - Owner to confirm: Project maintainer.
 
 Agents log unresolved ambiguities here. Format:

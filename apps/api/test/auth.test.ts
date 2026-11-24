@@ -69,6 +69,12 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
       ),
     );
     await database.query(
+      await readFile(
+        new URL("../drizzle/0006_login_history.sql", import.meta.url),
+        "utf8",
+      ),
+    );
+    await database.query(
       "INSERT INTO settings (id, clinic_name, dpo_name, dpo_email) VALUES (1, 'Test clinic', 'Clinic DPO', 'dpo@example.test')",
     );
     for (const email of ["viewer@example.test", "lock@example.test"]) {
@@ -140,6 +146,27 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
           .send({ email: "lock@example.test", password })
       ).status,
     ).toBe(423);
+    const { rows } = await database.query(
+      "SELECT outcome FROM login_history WHERE user_id = (SELECT id FROM users WHERE email = $1) ORDER BY id",
+      ["lock@example.test"],
+    );
+    expect(rows.map(({ outcome }) => outcome)).toEqual([
+      "rejected",
+      "rejected",
+      "rejected",
+      "rejected",
+      "account_locked",
+      "locked_rejection",
+    ]);
+    for (const operation of [
+      "SELECT * FROM login_history",
+      "UPDATE login_history SET outcome = 'accepted'",
+      "DELETE FROM login_history",
+    ]) {
+      await expect(applicationDatabase.query(operation)).rejects.toMatchObject({
+        code: "42501",
+      });
+    }
   });
 
   it("records authentication outcomes without logging credentials or tokens", async () => {
@@ -177,12 +204,31 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
         .post("/api/v1/auth/logout")
         .set("X-CSRF-Token", csrf);
       expect(logout.status).toBe(204);
+      const history = await database.query(
+        "SELECT * FROM login_history WHERE request_id = ANY($1::uuid[]) ORDER BY id",
+        [[rejected.headers["x-request-id"], accepted.headers["x-request-id"]]],
+      );
+      expect(history.rows).toMatchObject([
+        {
+          outcome: "rejected",
+          user_id: accepted.body.id,
+          request_id: rejected.headers["x-request-id"],
+          occurred_at: expect.any(Date),
+        },
+        {
+          outcome: "accepted",
+          user_id: accepted.body.id,
+          request_id: accepted.headers["x-request-id"],
+          occurred_at: expect.any(Date),
+        },
+      ]);
       const recorded = JSON.stringify([
         log.mock.calls,
         errors.mock.calls,
         rejected.body,
         accepted.body,
         logout.body,
+        history.rows,
       ]);
       const signedSid = decodeURIComponent(sid);
       const sessionId = /^s:([^.]+)\./.exec(signedSid)?.[1];

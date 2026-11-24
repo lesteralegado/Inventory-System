@@ -33,7 +33,7 @@ export function createUsers(database: Pool) {
       );
       return result.rows[0];
     },
-    async authenticate(email: string, password: string) {
+    async authenticate(email: string, password: string, requestId?: string) {
       const connection = await database.connect();
       let transactionOpen = false;
       try {
@@ -48,26 +48,42 @@ export function createUsers(database: Pool) {
           row?.password_hash ?? (await dummyHash),
           password,
         );
-        if (!row?.is_active) return { kind: "invalid" } as const;
+        const recordOutcomeAndCommit = async (
+          outcome:
+            "accepted" | "rejected" | "account_locked" | "locked_rejection",
+        ) => {
+          await connection.query(
+            "INSERT INTO login_history (user_id, request_id, outcome) VALUES ($1, $2, $3)",
+            [row?.id ?? null, requestId ?? null, outcome],
+          );
+          await connection.query("COMMIT");
+          transactionOpen = false;
+        };
+        if (!row?.is_active) {
+          await recordOutcomeAndCommit("rejected");
+          return { kind: "invalid" } as const;
+        }
         if (row.locked_until && row.locked_until.getTime() > Date.now()) {
+          await recordOutcomeAndCommit("locked_rejection");
           return { kind: matched ? "locked" : "invalid" } as const;
         }
         if (!matched) {
           const failures = (row.locked_until ? 0 : row.failed_login_count) + 1;
+          const lockAccount = failures >= 5;
           await connection.query(
-            "UPDATE users SET failed_login_count = $2, locked_until = CASE WHEN $2 >= 5 THEN now() + interval '15 minutes' ELSE NULL END WHERE id = $1",
-            [row.id, failures],
+            "UPDATE users SET failed_login_count = $2, locked_until = CASE WHEN $3 THEN clock_timestamp() + interval '15 minutes' ELSE NULL END WHERE id = $1",
+            [row.id, failures, lockAccount],
           );
-          await connection.query("COMMIT");
-          transactionOpen = false;
+          await recordOutcomeAndCommit(
+            lockAccount ? "account_locked" : "rejected",
+          );
           return { kind: "invalid" } as const;
         }
         await connection.query(
           "UPDATE users SET failed_login_count = 0, locked_until = NULL, last_login_at = now() WHERE id = $1",
           [row.id],
         );
-        await connection.query("COMMIT");
-        transactionOpen = false;
+        await recordOutcomeAndCommit("accepted");
         const {
           id,
           email: address,

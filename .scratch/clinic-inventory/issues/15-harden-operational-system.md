@@ -20,5 +20,6 @@
 - Dependabot is configured alongside the existing CI dependency audit.
 - Sign-in outcomes and sign-outs now log a request ID and, for successful actions, the user ID. Session store background errors omit raw error details. PostgreSQL-backed tests check that authentication responses and logs omit fixture credentials, CSRF tokens, session cookies, and TOTP secrets. CI checks test output before displaying it.
 - Remaining checks include the release security scan and the full role, validation, and audit-event review.
+- Migration 0006 adds restricted PostgreSQL login history. Credential verification and account lock changes write outcomes in the same transaction. Provisioning the owner-run two-year retention job remains a deployment task.
 - Ticket 14's iOS installation passed on staging. Its Android Chrome installation check remains open.
 
