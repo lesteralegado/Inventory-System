@@ -18,6 +18,7 @@
 - Express now applies Helmet, same-origin script and connection policies, and HSTS for HTTPS deployments. Requests receive a server-generated ID. Health and unexpected request failures log fixed event names with that ID.
 - The PostgreSQL-backed HTTP suite enumerates current protected routes and exercises CSRF rejection, role permissions, session behavior, and database append-only rules. A Chromium smoke check loaded the built web app through Express and activated the service worker under CSP.
 - Dependabot is configured alongside the existing CI dependency audit.
-- Remaining checks include the release security scan, comprehensive credential and session leak checks in CI, and the full role, validation, and audit-event review.
+- Sign-in outcomes and sign-outs now log a request ID and, for successful actions, the user ID. Session store background errors omit raw error details. PostgreSQL-backed tests check that authentication responses and logs omit fixture credentials, CSRF tokens, session cookies, and TOTP secrets. CI checks test output before displaying it.
+- Remaining checks include the release security scan and the full role, validation, and audit-event review.
 - Ticket 14's iOS installation passed on staging. Its Android Chrome installation check remains open.
 

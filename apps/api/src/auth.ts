@@ -48,7 +48,11 @@ export function createAuth(database: Pool, secret: string, secure: boolean) {
   router.use(
     session({
       name: "sid",
-      store: new Store({ pool: database, createTableIfMissing: true }),
+      store: new Store({
+        pool: database,
+        createTableIfMissing: true,
+        errorLog: () => console.error({ event: "session_store_failed" }),
+      }),
       secret,
       resave: false,
       saveUninitialized: false,
@@ -93,6 +97,10 @@ export function createAuth(database: Pool, secret: string, secure: boolean) {
         input.data.password,
       );
       if (result.kind !== "valid") {
+        console.info({
+          event: result.kind === "locked" ? "login_locked" : "login_rejected",
+          requestId: res.get("X-Request-ID"),
+        });
         res.status(result.kind === "locked" ? 423 : 401).json({
           error: {
             code:
@@ -112,6 +120,11 @@ export function createAuth(database: Pool, secret: string, secure: boolean) {
       await new Promise<void>((resolve, reject) =>
         req.session.save((error) => (error ? reject(error) : resolve())),
       );
+      console.info({
+        event: "login_succeeded",
+        requestId: res.get("X-Request-ID"),
+        userId: result.user.id,
+      });
       res.cookie("csrf", req.session.csrf, cookieOptions).json({
         ...userResponse(result.user),
         permissions: permissionsFor(result.user.role),
@@ -179,8 +192,14 @@ export function createAuth(database: Pool, secret: string, secure: boolean) {
     }),
   );
   router.post("/auth/logout", (req, res, next) => {
+    const userId = req.session.userId;
     req.session.destroy((error) => {
       if (error) return next(error);
+      console.info({
+        event: "logout_succeeded",
+        requestId: res.get("X-Request-ID"),
+        userId,
+      });
       res
         .clearCookie("sid", { ...cookieOptions, httpOnly: true })
         .clearCookie("csrf", cookieOptions)

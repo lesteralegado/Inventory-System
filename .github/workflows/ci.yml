@@ -28,7 +28,19 @@ jobs:
       - run: pnpm format:check
       - run: pnpm typecheck
       - run: pnpm build
-      - run: pnpm test
+      - name: Run tests and check logs for fixture credential leaks
+        shell: bash
+        run: |
+          test_log="$(mktemp)"
+          trap 'rm -f "$test_log"' EXIT
+          test_status=0
+          pnpm test >"$test_log" 2>&1 || test_status=$?
+          if grep -Eq 'fixture-password-only|fixture-wrong-password|fixture-totp-secret|s(%3[Aa]|:)[A-Za-z0-9_-]{32}\.' "$test_log"; then
+            echo "::error::Test output contains fixture credentials or a signed session cookie"
+            exit 1
+          fi
+          cat "$test_log"
+          exit "$test_status"
       - run: pnpm --filter @clinic-inventory/web exec playwright install --with-deps chromium
       - run: pnpm --filter @clinic-inventory/web exec playwright test
       - run: pnpm audit --prod --audit-level=high

@@ -98,6 +98,13 @@
 - Option chosen (temporary): Log a fixed failure category and the server-generated request ID. Keep raw error text and request data out of application logs until a safe diagnostic allowlist is agreed.
 - Owner to confirm: Project maintainer.
 
+## 2026-11-24: Authentication record retention
+
+- Spec reference: Security and Compliance section 4 and Deployment section 7.
+- Question: Which storage should retain login records for two years when general application logs are retained for 90 days?
+- Option chosen (temporary): Emit credential-free operational events in application logs. Treat durable login history and its two-year retention as a separate outstanding security acceptance item.
+- Owner to confirm: Project maintainer.
+
 Agents log unresolved ambiguities here. Format:
 
 ## YYYY-MM-DD: short title

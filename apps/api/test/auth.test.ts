@@ -3,8 +3,15 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import pg from "pg";
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
+
+function cookieValue(cookies: readonly string[], name: string) {
+  const prefix = name + "=";
+  const cookie = cookies.find((value) => value.startsWith(prefix));
+  if (!cookie) throw new Error("Missing " + name + " cookie");
+  return cookie.split(";", 1)[0]!.slice(prefix.length);
+}
 
 it("rejects an unauthenticated request for the current user", async () => {
   const response = await request(
@@ -91,16 +98,19 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
     expect(cookies.find((cookie) => cookie.startsWith("sid="))).toContain(
       "HttpOnly",
     );
-    const token =
-      cookies
-        .find((cookie) => cookie.startsWith("csrf="))
-        ?.split(";")[0]
-        ?.slice(5) ?? "";
+    const token = cookieValue(cookies, "csrf");
     expect((await agent.get("/api/v1/auth/me")).body).toMatchObject({
       role: "VIEWER",
       permissions: ["view", "export"],
     });
     expect((await agent.post("/api/v1/auth/logout")).status).toBe(403);
+    expect(
+      (
+        await agent
+          .post("/api/v1/auth/logout")
+          .set("X-CSRF-Token", (token[0] === "0" ? "1" : "0") + token.slice(1))
+      ).status,
+    ).toBe(403);
     for (const path of ["receipts", "issues", "adjustments"]) {
       expect(
         (await agent.post("/api/v1/" + path).set("X-CSRF-Token", token)).status,
@@ -130,6 +140,90 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
           .send({ email: "lock@example.test", password })
       ).status,
     ).toBe(423);
+  });
+
+  it("records authentication outcomes without logging credentials or tokens", async () => {
+    const totpSecret = "fixture-totp-secret";
+    await database.query("UPDATE users SET totp_secret = $1 WHERE email = $2", [
+      totpSecret,
+      "viewer@example.test",
+    ]);
+    const log = vi.spyOn(console, "info").mockImplementation(() => {});
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const auditApp = createApp({
+        checkDatabase: async () => true,
+        auth: {
+          database: applicationDatabase,
+          secret: randomUUID(),
+          secure: false,
+        },
+      });
+      const agent = request.agent(auditApp);
+      const rejected = await agent.post("/api/v1/auth/login").send({
+        email: "viewer@example.test",
+        password: "fixture-wrong-password",
+      });
+      expect(rejected.status).toBe(401);
+
+      const accepted = await agent
+        .post("/api/v1/auth/login")
+        .send({ email: "viewer@example.test", password });
+      expect(accepted.status).toBe(200);
+      const cookies = accepted.headers["set-cookie"] as unknown as string[];
+      const sid = cookieValue(cookies, "sid");
+      const csrf = cookieValue(cookies, "csrf");
+      const logout = await agent
+        .post("/api/v1/auth/logout")
+        .set("X-CSRF-Token", csrf);
+      expect(logout.status).toBe(204);
+      const recorded = JSON.stringify([
+        log.mock.calls,
+        errors.mock.calls,
+        rejected.body,
+        accepted.body,
+        logout.body,
+      ]);
+      const signedSid = decodeURIComponent(sid);
+      const sessionId = /^s:([^.]+)\./.exec(signedSid)?.[1];
+      expect(Boolean(sessionId)).toBe(true);
+      for (const secret of [
+        password,
+        "fixture-wrong-password",
+        totpSecret,
+        sid,
+        signedSid,
+        sessionId!,
+        csrf,
+      ]) {
+        expect(recorded.includes(secret)).toBe(false);
+      }
+      expect(log.mock.calls).toEqual([
+        [
+          {
+            event: "login_rejected",
+            requestId: rejected.headers["x-request-id"],
+          },
+        ],
+        [
+          {
+            event: "login_succeeded",
+            requestId: accepted.headers["x-request-id"],
+            userId: accepted.body.id,
+          },
+        ],
+        [
+          {
+            event: "logout_succeeded",
+            requestId: logout.headers["x-request-id"],
+            userId: accepted.body.id,
+          },
+        ],
+      ]);
+    } finally {
+      log.mockRestore();
+      errors.mockRestore();
+    }
   });
 
   it("requires a session on every implemented protected route", async () => {
