@@ -29,7 +29,7 @@
     "@types/express-session": "^1.19.0",
     "@types/node": "^24.10.0",
     "@types/pg": "^8.15.0",
-    "@types/supertest": "^6.0.0",
+    "@types/supertest": "^7.2.1",
     "drizzle-kit": "^0.31.11",
     "drizzle-orm": "^0.45.4",
     "supertest": "^7.1.0",
