@@ -1,4 +1,9 @@
 import {
+  invalidateStockSnapshot,
+  ConnectionBoundary,
+  rememberStock,
+} from "./offline.js";
+import {
   lazy,
   Suspense,
   useEffect,
@@ -11,7 +16,7 @@ import { createRoot } from "react-dom/client";
 import { AccountSettings, FirstLogin, type ClinicUser } from "./accounts.js";
 import { GlobalItemSearch } from "./scanner.js";
 import { Catalog } from "./catalog.js";
-import { api } from "./forms.js";
+import { api, reportConnectionFailure } from "./forms.js";
 import "./operations.css";
 import "./workspace.css";
 
@@ -59,7 +64,7 @@ type View =
   | "account";
 type AlertFilter = Parameters<typeof Alerts>[0]["initialType"];
 
-function Inventory() {
+function Inventory({ reconnected }: { reconnected: boolean }) {
   const [user, setUser] = useState<ClinicUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [signingIn, setSigningIn] = useState(false);
@@ -83,7 +88,9 @@ function Inventory() {
   const [moreOpen, setMoreOpen] = useState(false);
   const moreButton = useRef<HTMLButtonElement>(null);
   const content = useRef<HTMLDivElement>(null);
-  const [view, setView] = useState<View>(receiptId ? "receive" : "dashboard");
+  const [view, setView] = useState<View>(
+    reconnected ? "stock" : receiptId ? "receive" : "dashboard",
+  );
   const signedIn = Boolean(
     user && !user.must_change_password && user.privacy_acknowledged_at,
   );
@@ -100,6 +107,12 @@ function Inventory() {
       active = false;
     };
   }, [signedIn]);
+  useEffect(() => {
+    if (!signedIn) return;
+    const request = new AbortController();
+    void rememberStock(request.signal).catch(() => {});
+    return () => request.abort();
+  }, [signedIn, stockRevision]);
   function navigate(next: View) {
     setMoreOpen(false);
     setApprovalId(undefined);
@@ -135,14 +148,31 @@ function Inventory() {
     setReceiptId(id);
   }
   useEffect(() => {
-    void fetch("/api/v1/auth/me")
+    const request = new AbortController();
+    void fetch("/api/v1/auth/me", { signal: request.signal })
       .then(async (response) => {
-        if (response.ok) setUser((await response.json()) as ClinicUser);
-        else if (response.status !== 401)
-          setError("Unable to check your session.");
+        if (response.ok) {
+          const account = (await response.json()) as ClinicUser;
+          if (request.signal.aborted) return;
+          if (account.must_change_password || !account.privacy_acknowledged_at)
+            invalidateStockSnapshot();
+          setUser(account);
+        } else if (!request.signal.aborted) {
+          if (response.status === 401 || response.status === 403)
+            invalidateStockSnapshot();
+          if (response.status !== 401)
+            setError("Unable to check your session.");
+        }
       })
-      .catch(() => setError("Unable to connect to Clinic Inventory."))
-      .finally(() => setLoading(false));
+      .catch((cause: unknown) => {
+        if (request.signal.aborted) return;
+        reportConnectionFailure(cause);
+        setError("Unable to connect to Clinic Inventory.");
+      })
+      .finally(() => {
+        if (!request.signal.aborted) setLoading(false);
+      });
+    return () => request.abort();
   }, []);
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
@@ -167,6 +197,7 @@ function Inventory() {
         );
         return;
       }
+      invalidateStockSnapshot();
       setUser((await response.json()) as ClinicUser);
     } catch {
       setError("Unable to connect to Clinic Inventory.");
@@ -188,6 +219,7 @@ function Inventory() {
       });
       if (!response.ok && response.status !== 401)
         throw new Error("Logout failed");
+      invalidateStockSnapshot();
       setUser(null);
       setClinicName("");
       setRecentIssueDestinations([]);
@@ -488,4 +520,8 @@ function Inventory() {
 
 const root = document.getElementById("root");
 if (!root) throw new Error("Application root is missing");
-createRoot(root).render(<Inventory />);
+createRoot(root).render(
+  <ConnectionBoundary>
+    {(reconnected) => <Inventory reconnected={reconnected} />}
+  </ConnectionBoundary>,
+);

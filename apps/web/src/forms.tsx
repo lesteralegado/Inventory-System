@@ -10,11 +10,21 @@ export class ApiError extends Error {
   }
 }
 
+export const connectionLost = "clinic:connection-lost";
+
+export function reportConnectionFailure(cause: unknown) {
+  if (cause instanceof TypeError)
+    window.dispatchEvent(new Event(connectionLost));
+}
+
 export async function api<T>(
   path: string,
   method = "GET",
   values?: object,
+  signal?: AbortSignal,
 ): Promise<T> {
+  if (!navigator.onLine && method !== "GET")
+    throw new Error("You are offline. Connect to save changes.");
   const csrf =
     document.cookie
       .split("; ")
@@ -23,6 +33,7 @@ export async function api<T>(
   const multipart = values instanceof FormData;
   const response = await fetch("/api/v1" + path, {
     method,
+    ...(signal ? { signal } : {}),
     headers: values
       ? {
           "X-CSRF-Token": csrf,
@@ -30,6 +41,9 @@ export async function api<T>(
         }
       : undefined,
     body: multipart ? values : values ? JSON.stringify(values) : undefined,
+  }).catch((cause: unknown) => {
+    reportConnectionFailure(cause);
+    throw cause;
   });
   if (!response.ok) {
     const failure = await response.json().catch(() => undefined);

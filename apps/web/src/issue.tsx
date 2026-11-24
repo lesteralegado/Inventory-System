@@ -458,7 +458,7 @@ export default function IssueStock({
           {review.line.expired_override_reason && (
             <p>Expired batch override: {review.line.expired_override_reason}</p>
           )}
-          <div className="ops-table">
+          <div className="ops-table mobile-card-table">
             <table>
               <thead>
                 <tr>
@@ -471,10 +471,12 @@ export default function IssueStock({
               <tbody>
                 {review.allocations.map((batch) => (
                   <tr key={batch.batch_id}>
-                    <td>{batch.batch_number}</td>
-                    <td>{batch.expiry_date ?? "No expiry"}</td>
-                    <td>{batch.available}</td>
-                    <td>{batch.take}</td>
+                    <td data-column="Batch">{batch.batch_number}</td>
+                    <td data-column="Expiry">
+                      {batch.expiry_date ?? "No expiry"}
+                    </td>
+                    <td data-column="Available">{batch.available}</td>
+                    <td data-column="Quantity to issue">{batch.take}</td>
                   </tr>
                 ))}
               </tbody>

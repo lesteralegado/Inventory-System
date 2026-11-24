@@ -511,3 +511,51 @@
     width: 100%;
   }
 }
+
+.offline-stock {
+  max-width: 64rem;
+  margin-inline: auto;
+  padding: 1rem;
+  overflow-wrap: anywhere;
+}
+.offline-stock fieldset button {
+  margin: 0.25rem;
+  min-height: 44px;
+}
+
+@media screen and (max-width: 639px) {
+  .mobile-card-table table {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .mobile-card-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .mobile-card-table tbody,
+  .mobile-card-table tr {
+    display: block;
+  }
+
+  .mobile-card-table tr {
+    border-block-end: 1px solid var(--rule);
+  }
+
+  .mobile-card-table td[data-column] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0.5rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .mobile-card-table td[data-column]::before {
+    content: attr(data-column);
+    font-weight: 600;
+  }
+}

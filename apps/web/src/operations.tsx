@@ -224,7 +224,6 @@ export function Dashboard({
                 key={type}
                 data-type={type}
                 data-active={data.counts[type] > 0}
-                aria-label={`${alertLabels[type]} ${data.counts[type]}`}
                 onClick={() => openAlerts(type)}
               >
                 <span>{alertLabels[type]}</span>

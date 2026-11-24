@@ -652,7 +652,7 @@ function ReceiptView({ receipt }: { receipt: SavedReceipt }) {
           </>
         )}
       </dl>
-      <div className="receipt-table">
+      <div className="receipt-table mobile-card-table">
         <table>
           <thead>
             <tr>
@@ -666,11 +666,13 @@ function ReceiptView({ receipt }: { receipt: SavedReceipt }) {
           <tbody>
             {receipt.lines.map((line) => (
               <tr key={line.transaction_id}>
-                <td>{line.item_name}</td>
-                <td>{line.batch_number}</td>
-                <td>{line.expiry_date || "—"}</td>
-                <td>{line.quantity}</td>
-                <td>{money(BigInt(line.unit_cost_centavos))}</td>
+                <td data-column="Item">{line.item_name}</td>
+                <td data-column="Batch">{line.batch_number}</td>
+                <td data-column="Expiry">{line.expiry_date || "—"}</td>
+                <td data-column="Quantity">{line.quantity}</td>
+                <td data-column="Unit cost">
+                  {money(BigInt(line.unit_cost_centavos))}
+                </td>
               </tr>
             ))}
           </tbody>

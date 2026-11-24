@@ -4,12 +4,16 @@
 
 **Blocked by:** 06: Show stock, alerts, and the operational dashboard; 09: Issue stock safely with FEFO; 10: Adjust, dispose, and approve stock.
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] The application has valid install metadata and icons and installs through supported Android and iOS browser flows.
-- [ ] After first load, the shell and cached read views open offline with a visible last-updated warning.
-- [ ] Receive, issue, adjust, dispose, and approval actions are disabled offline and refresh automatically after reconnect.
-- [ ] Main screens work at 360 px without page-level horizontal scrolling and tables adopt an accessible small-screen form.
-- [ ] Keyboard, focus, labels, status semantics, target sizes, contrast, and axe checks satisfy the UI specification.
+- [x] After first load, the shell and cached read views open offline with a visible last-updated warning.
+- [x] Receive, issue, adjust, dispose, and approval actions are disabled offline and refresh automatically after reconnect.
+- [x] Main screens work at 360 px without page-level horizontal scrolling and tables adopt an accessible small-screen form.
+- [x] Keyboard, focus, labels, status semantics, target sizes, contrast, and axe checks satisfy the UI specification.
 - [ ] AC-PWA-01 through AC-PWA-03 pass.
 
+
+## Implementation and verification
+
+Chromium passed production installability checks, offline shell reload, stock snapshot and disabled writes, fresh stock on reconnect, and 360 px and axe checks on the offline view and 11 main screens with seeded browser fixtures. Physical Android Chrome and iOS Safari installation remain to be verified before closing AC-PWA-01. The offline snapshot is limited to the first stock page and a 30-minute tab session window.

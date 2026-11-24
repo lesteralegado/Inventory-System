@@ -77,6 +77,13 @@
 - Option chosen (temporary): Check exact SKU or barcode first. When global search or Issue receives an unmatched keyboard entry, offer ordinary name matches when available. Exact-only fields and camera results show the unmatched code directly.
 - Owner to confirm: Project maintainer.
 
+## 2026-11-23: Offline stock and API cache boundary
+
+- Spec reference: Architecture section 5, UI section 5, and AC-PWA-02.
+- Question: How can offline users see stock while stock API responses remain outside the service-worker cache?
+- Option chosen (temporary): Precache static assets only. Keep a minimal first-page stock snapshot in tab session storage for up to 30 minutes. Show it only in the offline view, with its timestamp and a stale-data warning. On reconnect, recheck authentication and fetch live stock. Keep all writes online-only. A connection interruption discards in-progress forms so a movement must be reviewed again with fresh data.
+- Owner to confirm: Project maintainer.
+
 Agents log unresolved ambiguities here. Format:
 
 ## YYYY-MM-DD: short title
