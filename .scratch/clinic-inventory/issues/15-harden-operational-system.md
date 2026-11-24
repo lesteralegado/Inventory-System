@@ -24,4 +24,5 @@
 - The maintainer confirmed the staging retention job is active. Its first successful run is still pending verification.
 - Stock, batch stock, and alert endpoints reject unknown filters. Both CSV workflows require one multipart file field and reject extra parts. HTTP coverage checks staff stock access, template, preview and commit restrictions for staff and viewers, manager upload access, and CSV format and size limits.
 - Ticket 14's iOS installation passed on staging. Its Android Chrome installation check remains open.
+- Transaction options, transaction detail, and report categories reject unknown query fields. Authenticated HTTP tests verify that each accepts an ordinary request and returns a validation error for an unsupported query field.
 

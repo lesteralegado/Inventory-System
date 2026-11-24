@@ -117,7 +117,14 @@ export function createReportRoutes(database: Pool) {
     if (report) router.get("/reports/" + name, handle(false));
     router.get(exportPath, handle(true));
   }
-  router.get("/reports/categories", async (_req, res) => {
+  router.get("/reports/categories", async (req, res) => {
+    const filters = empty.safeParse(req.query);
+    if (!filters.success)
+      throw new MovementError(
+        400,
+        "VALIDATION_ERROR",
+        "Check the report filters",
+      );
     res.json(await reports.categories());
   });
   register(

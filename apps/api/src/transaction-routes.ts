@@ -21,6 +21,7 @@ const historyQuery = z.strictObject({
 const reverseBody = z.strictObject({
   reason: z.string().trim().min(1).max(1000),
 });
+const emptyQuery = z.strictObject({});
 function parse<T>(schema: z.ZodType<T>, input: unknown) {
   const result = schema.safeParse(input);
   if (result.success) return result.data;
@@ -46,10 +47,12 @@ export function createTransactionRoutes(database: Pool) {
     const { page, page_size, ...filters } = parse(historyQuery, req.query);
     res.json(await transactions.list(filters, page, page_size));
   });
-  router.get("/transactions/options", async (_req, res) => {
+  router.get("/transactions/options", async (req, res) => {
+    parse(emptyQuery, req.query);
     res.json(await transactions.options());
   });
   router.get("/transactions/:id", async (req, res) => {
+    parse(emptyQuery, req.query);
     const row = await transactions.detail(parse(z.uuid(), req.params.id));
     if (!row)
       throw new MovementError(404, "NOT_FOUND", "Transaction not found");

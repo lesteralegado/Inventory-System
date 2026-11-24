@@ -801,6 +801,16 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
       }),
     );
     const dashboard = (await agent.get("/api/v1/dashboard").expect(200)).body;
+    for (const path of [
+      "/transactions/options",
+      `/transactions/${dashboard.transactions[0].id}`,
+      "/reports/categories",
+    ]) {
+      await agent.get("/api/v1" + path).expect(200);
+      const response = await agent.get("/api/v1" + path + "?unknown=1");
+      expect(response.status, path).toBe(400);
+      expect(response.body.error.code).toBe("VALIDATION_ERROR");
+    }
     for (const type of ["LOW", "OUT", "NEAR_EXPIRY", "EXPIRED_WITH_STOCK"]) {
       const alerts = (
         await agent.get(`/api/v1/alerts?type=${type}`).expect(200)
