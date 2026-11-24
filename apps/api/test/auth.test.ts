@@ -133,15 +133,77 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
   });
 
   it("requires a session on every implemented protected route", async () => {
-    expect((await request(app).get("/api/v1/auth/me")).status).toBe(401);
-    for (const path of [
-      "auth/logout",
-      "receipts",
-      "issues",
-      "adjustments",
-      "disposals",
-    ]) {
-      expect((await request(app).post("/api/v1/" + path)).status).toBe(401);
+    const id = randomUUID();
+    const catalogues = [
+      "categories",
+      "storage-locations",
+      "suppliers",
+      "items",
+    ];
+    const imports = ["import/items", "import/opening-stock"];
+    const reports = ["valuation", "usage", "expiry", "adjustments"];
+    const routes = {
+      get: [
+        "auth/me",
+        "auth/privacy-notice",
+        "users",
+        ...catalogues,
+        "items/lookup",
+        "items/identity",
+        `items/${id}`,
+        `items/${id}/issue-suggestion`,
+        `items/${id}/batches`,
+        `receipts/${id}`,
+        `batches/${id}`,
+        ...imports.map((path) => path + "/template"),
+        "stock",
+        "stock/batches",
+        "alerts",
+        "dashboard",
+        "settings",
+        "approvals",
+        "transactions",
+        "transactions/options",
+        `transactions/${id}`,
+        "reports/categories",
+        ...reports.map((name) => "reports/" + name),
+        ...reports.map((name) => "export/reports/" + name + ".csv"),
+        "export/transactions.csv",
+        "export/items.csv",
+        "export/stock.csv",
+      ],
+      post: [
+        "auth/logout",
+        "auth/change-password",
+        "auth/privacy-notice/acknowledge",
+        "users",
+        `users/${id}/reset-password`,
+        ...catalogues,
+        `items/${id}/deactivate`,
+        ...imports.map((path) => path + "/preview"),
+        ...imports.map((path) => path + "/" + id + "/commit"),
+        "receipts",
+        "issues",
+        "adjustments",
+        "disposals",
+        `approvals/${id}/approve`,
+        `approvals/${id}/reject`,
+        `transactions/${id}/reverse`,
+      ],
+      patch: [
+        "auth/me",
+        `users/${id}`,
+        "settings",
+        ...catalogues.map((path) => path + "/" + id),
+      ],
+      delete: [`categories/${id}`],
+    } as const;
+    const client = request(app);
+    for (const method of Object.keys(routes) as (keyof typeof routes)[]) {
+      for (const path of routes[method]) {
+        const response = await client[method]("/api/v1/" + path);
+        expect(response.status, method.toUpperCase() + " /" + path).toBe(401);
+      }
     }
   });
 

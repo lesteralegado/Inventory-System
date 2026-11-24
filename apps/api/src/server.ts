@@ -20,6 +20,7 @@ const database = new pg.Pool({
 });
 database.on("error", () => console.error("Idle database connection failed"));
 createApp({
+  secureTransport: NODE_ENV !== "development",
   ...(NODE_ENV === "production" && {
     webRoot: fileURLToPath(new URL("../../web/dist", import.meta.url)),
   }),

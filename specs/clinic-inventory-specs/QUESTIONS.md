@@ -91,6 +91,13 @@
 - Option chosen (temporary): Use the repo's Node 26 and Drizzle versions. Apply staging migrations separately with the schema owner before deploying. Run the container with a restricted database login.
 - Owner to confirm: Project maintainer.
 
+## 2026-11-24: Request error logging and sensitive data
+
+- Spec reference: Security and Compliance section 2, error handling and logging.
+- Question: Which diagnostic fields are safe when an underlying error message, stack, or database detail may contain credentials or sensitive identifiers?
+- Option chosen (temporary): Log a fixed failure category and the server-generated request ID. Keep raw error text and request data out of application logs until a safe diagnostic allowlist is agreed.
+- Owner to confirm: Project maintainer.
+
 Agents log unresolved ambiguities here. Format:
 
 ## YYYY-MM-DD: short title

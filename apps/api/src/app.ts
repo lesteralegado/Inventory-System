@@ -1,4 +1,6 @@
 import express from "express";
+import helmet from "helmet";
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { ErrorRequestHandler } from "express";
 import type { Pool } from "pg";
@@ -9,16 +11,40 @@ export function createApp({
   auth,
   webRoot,
   trustProxy = "loopback",
+  secureTransport = false,
 }: {
   checkDatabase: () => Promise<boolean>;
   auth?: { database: Pool; secret: string; secure: boolean };
   webRoot?: string;
   trustProxy?: string | number;
+  secureTransport?: boolean;
 }) {
   const app = express();
   app.disable("x-powered-by");
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          connectSrc: ["'self'"],
+          imgSrc: ["'self'", "data:", "blob:"],
+          upgradeInsecureRequests: secureTransport ? [] : null,
+        },
+      },
+      strictTransportSecurity: secureTransport ? undefined : false,
+    }),
+  );
+  app.use((_request, response, next) => {
+    response.set("X-Request-ID", randomUUID());
+    next();
+  });
   app.get("/api/v1/health", async (_request, response) => {
-    const healthy = await checkDatabase().catch(() => false);
+    const healthy = await checkDatabase().catch(() => {
+      console.error({
+        event: "database_health_check_failed",
+        requestId: response.get("X-Request-ID"),
+      });
+      return false;
+    });
     response.set("Cache-Control", "no-store");
     response.status(healthy ? 200 : 503).json({
       status: healthy ? "ok" : "unavailable",
@@ -40,7 +66,9 @@ export function createApp({
     app.use(express.static(webRoot));
     app.get(/^(?!\/api(?:\/|$))[^.]*$/, (req, res, next) => {
       if (!req.accepts("html")) return next();
-      res.set("Cache-Control", "no-cache").sendFile(join(webRoot, "index.html"));
+      res
+        .set("Cache-Control", "no-cache")
+        .sendFile(join(webRoot, "index.html"));
     });
   }
   const handleError: ErrorRequestHandler = (
@@ -49,7 +77,13 @@ export function createApp({
     res,
     next,
   ) => {
-    if (res.headersSent) return next(error);
+    if (res.headersSent) {
+      console.error({
+        event: "response_interrupted",
+        requestId: res.get("X-Request-ID"),
+      });
+      return next(new Error("Response interrupted"));
+    }
     if (
       error &&
       typeof error === "object" &&
@@ -78,6 +112,11 @@ export function createApp({
       return;
     }
     const malformed = error instanceof SyntaxError;
+    if (!malformed)
+      console.error({
+        event: "request_failed",
+        requestId: res.get("X-Request-ID"),
+      });
     res.status(malformed ? 400 : 500).json({
       error: {
         code: malformed ? "VALIDATION_ERROR" : "INTERNAL_ERROR",
