@@ -20,6 +20,7 @@ const batchesQuery = page.extend({
   expiring_within_days: z.coerce.number().int().min(0).max(36500).optional(),
 });
 const alertsQuery = page.extend({ type: z.enum(alertTypes).optional() });
+const emptyQuery = z.strictObject({});
 const name = z.string().trim().min(1).max(200);
 const settings = z
   .strictObject({
@@ -43,10 +44,14 @@ function validate<T>(schema: z.ZodType<T>, input: unknown, res: Response) {
     error: {
       code: "VALIDATION_ERROR",
       message: "Check the stock and settings fields",
-      details: result.error.issues.map((issue) => ({
-        path: issue.path.join("."),
-        message: issue.message,
-      })),
+      details: result.error.issues.flatMap((issue) =>
+        issue.code === "unrecognized_keys"
+          ? issue.keys.map((key) => ({
+              path: [...issue.path, key].join("."),
+              message: "Unexpected field",
+            }))
+          : [{ path: issue.path.join("."), message: issue.message }],
+      ),
     },
   });
 }
@@ -74,10 +79,12 @@ export function createStockRoutes(database: Pool) {
     const query = validate(alertsQuery, req.query, res);
     if (query) res.json(await stock.alerts(query));
   });
-  router.get("/dashboard", async (_req, res) => {
+  router.get("/dashboard", async (req, res) => {
+    if (!validate(emptyQuery, req.query, res)) return;
     res.json(await stock.dashboard());
   });
-  router.get("/settings", async (_req, res) => {
+  router.get("/settings", async (req, res) => {
+    if (!validate(emptyQuery, req.query, res)) return;
     sendSettings(res, await stock.settings());
   });
   router.patch("/settings", async (req, res) => {

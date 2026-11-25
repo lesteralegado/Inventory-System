@@ -6,7 +6,7 @@ import { createIssueRoutes } from "./issue-routes.js";
 import { createItemImportRoutes } from "./item-import.js";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import connectPgSimple from "connect-pg-simple";
-import express from "express";
+import express, { type Request, type Response } from "express";
 import rateLimit from "express-rate-limit";
 import session from "express-session";
 import type { Pool } from "pg";
@@ -36,6 +36,42 @@ const login = z.strictObject({
 const cookie = { sameSite: "lax" as const, path: "/" };
 const Store = connectPgSimple(session);
 
+const emptyInput = z.strictObject({});
+
+function validateEmpty(input: unknown, res: Response, message: string) {
+  const result = emptyInput.safeParse(input);
+  if (result.success) return true;
+  res.status(400).json({
+    error: {
+      code: "VALIDATION_ERROR",
+      message,
+      details: result.error.issues.flatMap((issue) =>
+        issue.code === "unrecognized_keys"
+          ? issue.keys.map((path) => ({ path, message: "Unexpected field" }))
+          : [{ path: issue.path.join("."), message: issue.message }],
+      ),
+    },
+  });
+  return false;
+}
+
+function validateSessionRequest(req: Request, res: Response) {
+  if (
+    req.get("Content-Length") !== "0" &&
+    req.is("application/json") === false
+  ) {
+    res.status(415).json({
+      error: {
+        code: "UNSUPPORTED_MEDIA_TYPE",
+        message: "Use application/json for request bodies",
+      },
+    });
+    return false;
+  }
+  const body = req.body === undefined ? {} : req.body;
+  return validateEmpty(body, res, "Check the submitted fields");
+}
+
 export function createAuth(database: Pool, secret: string, secure: boolean) {
   const router = express.Router();
   const users = createUsers(database);
@@ -44,7 +80,7 @@ export function createAuth(database: Pool, secret: string, secure: boolean) {
     res.set("Cache-Control", "no-store");
     next();
   });
-  router.use(express.json({ limit: "128kb" }));
+  const parseJson = express.json({ limit: "128kb" });
   router.use(
     session({
       name: "sid",
@@ -70,7 +106,9 @@ export function createAuth(database: Pool, secret: string, secure: boolean) {
         error: { code: "RATE_LIMITED", message: "Too many login attempts" },
       },
     }),
+    parseJson,
     async (req, res) => {
+      if (!validateEmpty(req.query, res, "Check the query fields")) return;
       const input = login.safeParse(req.body);
       if (!input.success) {
         res.status(400).json({
@@ -186,13 +224,24 @@ export function createAuth(database: Pool, secret: string, secure: boolean) {
       },
     }),
   );
-  router.get("/auth/me", (_req, res) =>
+  router.use((req, res, next) => {
+    if (
+      ["GET", "HEAD", "OPTIONS"].includes(req.method) ||
+      validateEmpty(req.query, res, "Check the query fields")
+    )
+      next();
+  });
+  router.use(parseJson);
+  router.get("/auth/me", (req, res) => {
+    if (!validateEmpty(req.query, res, "Check the query fields")) return;
+    if (!validateSessionRequest(req, res)) return;
     res.json({
       ...userResponse(res.locals.user),
       permissions: res.locals.permissions,
-    }),
-  );
+    });
+  });
   router.post("/auth/logout", (req, res, next) => {
+    if (!validateSessionRequest(req, res)) return;
     const userId = req.session.userId;
     req.session.destroy((error) => {
       if (error) return next(error);

@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from "express";
 import type { Pool } from "pg";
 import { z } from "zod";
+import { auditAccess } from "./access-audit.js";
 import { auditExport, encodeCsv } from "./csv-export.js";
 import { itemCsvColumns } from "./item-import.js";
 import { createReports } from "./reports.js";
@@ -66,6 +67,14 @@ export function createReportRoutes(database: Pool) {
           );
         const result = await query(filters.data);
         if (!download) {
+          if (req.method === "GET")
+            await auditAccess(
+              database,
+              "reports",
+              name,
+              res.locals.user.id,
+              req.ip,
+            );
           res.json(result);
           return;
         }
