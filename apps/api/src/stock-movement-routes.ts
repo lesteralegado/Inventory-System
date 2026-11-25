@@ -66,11 +66,9 @@ export function createStockMovementRoutes(database: Pool) {
     ["/adjustments", "/disposals", "/approvals"],
     (_req, res, next) => {
       if (res.locals.permissions.includes("adjust")) return next();
-      res
-        .status(403)
-        .json({
-          error: { code: "FORBIDDEN", message: "Insufficient permissions" },
-        });
+      res.status(403).json({
+        error: { code: "FORBIDDEN", message: "Insufficient permissions" },
+      });
     },
   );
   router.post("/adjustments", async (req, res) => {
@@ -123,15 +121,13 @@ export function createStockMovementRoutes(database: Pool) {
       next: (error: unknown) => void,
     ) => {
       if (!(error instanceof MovementError)) return next(error);
-      res
-        .status(error.status)
-        .json({
-          error: {
-            code: error.code,
-            message: error.message,
-            details: error.details,
-          },
-        });
+      res.status(error.status).json({
+        error: {
+          code: error.code,
+          message: error.message,
+          details: error.details,
+        },
+      });
     },
   );
   return router;

@@ -13,3 +13,6 @@ AGENTS.md
 GLOSSARY.md
 skills-lock.json
 pnpm-lock.yaml
+.github/skills/
+.github/agents/impeccable-*.agent.md
+.impeccable/
