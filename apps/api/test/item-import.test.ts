@@ -1,10 +1,10 @@
 ﻿import { hash } from "@node-rs/argon2";
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import pg from "pg";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
+import { initializeTestSchema } from "./postgres-fixtures.js";
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 describe.skipIf(!databaseUrl)("item catalog import", () => {
@@ -29,8 +29,7 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
   const app = testApp();
   const password = "fixture-password-only";
   beforeAll(async () => {
-    await database.query(`CREATE SCHEMA "${schema}"`);
-    for (const migration of [
+    await initializeTestSchema(database, schema, [
       "0000_user_lifecycle",
       "0001_item_catalog",
       "0002_receiving",
@@ -38,14 +37,7 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
       "0004_stock_approvals",
       "0005_transaction_reversals",
       "0006_login_history",
-    ]) {
-      await database.query(
-        await readFile(
-          new URL(`../drizzle/${migration}.sql`, import.meta.url),
-          "utf8",
-        ),
-      );
-    }
+    ]);
     await database.query(
       "INSERT INTO users (full_name,email,password_hash,role,privacy_acknowledged_at) VALUES ('Import manager','import@example.test',$1,'MANAGER',now()), ('Clinic viewer','import-viewer@example.test',$1,'VIEWER',now()), ('Clinic staff','issue-staff@example.test',$1,'STAFF',now())",
       [await hash(password)],
@@ -451,6 +443,50 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
           expected_allocation: expected,
           lines: [{ item_id: itemId, quantity, authorized_receiver: receiver }],
         });
+    const otherItem = await database.query<{ id: string }>(
+      "INSERT INTO items (sku,name,category_id,unit) SELECT 'ISS-02','Other item',id,'piece' FROM categories WHERE name='Medicines' RETURNING id",
+    );
+    const otherReceipt = await agent
+      .post("/api/v1/receipts")
+      .set("X-CSRF-Token", csrf)
+      .send({
+        lines: [
+          {
+            item_id: otherItem.rows[0]!.id,
+            batch_number: "OTHER",
+            expiry_date: "2099-07-01",
+            quantity: 2,
+            unit_cost_centavos: 200,
+          },
+        ],
+      })
+      .expect(201);
+    const issues = () => agent.post("/api/v1/issues").set("X-CSRF-Token", csrf);
+    const scopedLine = {
+      item_id: itemId,
+      quantity: 1,
+      authorized_receiver: "Clinic nurse",
+    };
+    const mismatched = await issues()
+      .send({
+        destination: "Treatment room",
+        lines: [
+          { ...scopedLine, batch_id: otherReceipt.body.lines[0].batch_id },
+        ],
+      })
+      .expect(400);
+    expect(mismatched.body.error.message).toBe("Choose a batch for this item");
+    await issues()
+      .send({
+        destination: "Treatment room",
+        lines: [{ ...scopedLine, patient_id: "synthetic-id" }],
+      })
+      .expect(400);
+    await agent
+      .get("/api/v1/items/" + otherItem.rows[0]!.id)
+      .expect(200)
+      .expect(({ body }) => expect(body.on_hand).toBe(2));
+
     const stale = await agent
       .post("/api/v1/issues")
       .set("X-CSRF-Token", csrf)

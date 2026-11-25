@@ -136,6 +136,13 @@
   Keep the uptime alert delivery test in the pilot gate.
 - Owner to confirm: Project maintainer.
 
+## 2026-11-25: Free-text stock movement privacy and retention alerts
+
+- Spec reference: Security and Compliance section 4 and Deployment section 7.
+- Question: Who reviews retention job failures, and which clinic destinations and authorized receivers could use controlled choices?
+- Option chosen (temporary): Keep the contracted free text with staff guidance and strict schemas. Document daily run-history review by the database owner until a failure notification is verified. Clinic operations and the data protection officer should confirm the free-text policy and review ownership before release acceptance.
+- Owner to confirm: Project maintainer.
+
 Agents log unresolved ambiguities here. Format:
 
 ## YYYY-MM-DD: short title

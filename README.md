@@ -17,3 +17,7 @@ Before seeding, set `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD` (at leas
 Run `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnpm test`, and `pnpm build` to verify changes. The [specification pack](specs/clinic-inventory-specs/) defines the pilot requirements.
 
 The receiving migration creates the PostgreSQL `inventory_app` role. Run migrations with a login that can create roles and grant memberships. The API switches to `inventory_app` at connection time. If migrations use a separate login, grant `inventory_app` to the API database login.
+
+## Patient information
+
+Use clinic destinations and operational references in stock movements. For controlled stock, enter the authorized clinic staff member's name as the receiver. Keep patient names, identifiers, diagnoses and medical record details out of destinations, references, notes and uploaded files.
