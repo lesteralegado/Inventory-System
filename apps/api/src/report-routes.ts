@@ -2,7 +2,7 @@ import { Router, type Request, type Response } from "express";
 import type { Pool } from "pg";
 import { z } from "zod";
 import { auditAccess } from "./access-audit.js";
-import { auditExport, encodeCsv } from "./csv-export.js";
+import { auditExport, streamCsv } from "./csv-export.js";
 import { itemCsvColumns } from "./item-import.js";
 import { createReports } from "./reports.js";
 import { MovementError } from "./stock-movements.js";
@@ -65,6 +65,10 @@ export function createReportRoutes(database: Pool) {
               message,
             })),
           );
+        if (download && req.method === "HEAD") {
+          await streamCsv(res, name, columns);
+          return;
+        }
         const result = await query(filters.data);
         if (!download) {
           if (req.method === "GET")
@@ -78,50 +82,39 @@ export function createReportRoutes(database: Pool) {
           res.json(result);
           return;
         }
-        const rows = result.categories
-          ? [
-              ...result.data.map((row) => ({ ...row, row_type: "item" })),
-              ...result.categories.map((row) => ({
-                ...row,
-                row_type: "category_total",
-              })),
-              {
-                row_type: "grand_total",
-                value_centavos: result.total_value_centavos,
-              },
-            ]
-          : result.groups
-            ? [
-                ...result.data.map((row) => ({
-                  ...row,
-                  row_type: "transaction",
-                })),
-                ...result.groups.map((row) => ({
-                  ...row,
-                  row_type: "reason_total",
-                })),
-              ]
-            : result.data;
         const exportColumns =
           result.categories || result.groups
             ? ["row_type", ...columns]
             : columns;
-        const contents = encodeCsv(
-          exportColumns,
-          rows.map((row: Record<string, unknown>) =>
-            exportColumns.map((column) =>
-              integerFields.has(column) && typeof row[column] === "string"
-                ? BigInt(row[column])
-                : row[column],
-            ),
-          ),
-        );
-        if (req.method !== "HEAD")
-          await auditExport(database, name, res.locals.user.id, req.ip);
-        res
-          .attachment(name + ".csv")
-          .type("text/csv")
-          .send(contents);
+        function* csvRows() {
+          function cells(row: Record<string, unknown>, type?: string) {
+            return exportColumns.map((column) => {
+              const value = column === "row_type" ? type : row[column];
+              return integerFields.has(column) && typeof value === "string"
+                ? BigInt(value)
+                : value;
+            });
+          }
+          const type = result.categories
+            ? "item"
+            : result.groups
+              ? "transaction"
+              : undefined;
+          for (const row of result.data) yield cells(row, type);
+          if (result.categories) {
+            for (const row of result.categories)
+              yield cells(row, "category_total");
+            yield cells(
+              { value_centavos: result.total_value_centavos },
+              "grand_total",
+            );
+          }
+          if (result.groups) {
+            for (const row of result.groups) yield cells(row, "reason_total");
+          }
+        }
+        await auditExport(database, name, res.locals.user.id, req.ip);
+        await streamCsv(res, name, exportColumns, csvRows());
       };
     if (report) router.get("/reports/" + name, handle(false));
     router.get(exportPath, handle(true));

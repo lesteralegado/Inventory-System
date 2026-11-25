@@ -818,8 +818,14 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
       .get("/api/v1/export/transactions.csv")
       .query({ ...filter, performed_by: original.performed_by })
       .expect(200);
+    expect(csv.headers["transfer-encoding"]).toBe("chunked");
     expect(csv.text.startsWith("\uFEFF")).toBe(true);
     expect(csv.text).toContain(original.id);
+    const head = await agent
+      .head("/api/v1/export/transactions.csv")
+      .query(filter)
+      .expect(200);
+    expect(head.headers["content-disposition"]).toContain("transactions.csv");
     const reverse = (id: string) =>
       agent
         .post(endpoint + "/" + id + "/reverse")
@@ -829,7 +835,7 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
       .post("/api/v1/issues")
       .set("X-CSRF-Token", csrf)
       .send({
-        destination: "Laboratory",
+        destination: "=SUM(1,2)",
         lines: [{ item_id: item!.id, quantity: 1, batch_id: batchId }],
       })
       .expect(201);
@@ -839,6 +845,12 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
       .query({ item_id: item!.id, type: "ISSUE" })
       .expect(200);
     const issueId = issues.body.data[0].id;
+    const issueExport = await agent
+      .get("/api/v1/export/transactions.csv")
+      .query({ item_id: item!.id, type: "ISSUE" })
+      .expect(200);
+    expect(issueExport.text).toContain('"\'=SUM(1,2)"');
+    expect(issueExport.text).toContain(",-1,321,");
     const invalidQuery = await reverse(issueId).query({ unknown: "1" });
     expect(invalidQuery.status).toBe(400);
     expect(invalidQuery.body.error.code).toBe("VALIDATION_ERROR");

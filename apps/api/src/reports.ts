@@ -1,4 +1,5 @@
 import type { Pool } from "pg";
+import { queryRows } from "./query-rows.js";
 
 const item = "i.id AS item_id,i.sku,i.name AS item_name";
 const range =
@@ -11,7 +12,7 @@ type Ledger = {
   category_id: string;
   category_name: string;
   txn_type: string;
-  qty_change: number;
+  qty_change: number | string;
   unit_cost_centavos: string;
   current_cost: string | null;
 };
@@ -46,18 +47,28 @@ export function createReports(db: Pool) {
   return {
     categories: () => read("SELECT id,name FROM categories ORDER BY name,id"),
     async valuation(asOf: string, categoryId?: string) {
-      const { rows } = await db.query<Ledger>(
+      const rows = queryRows<Ledger>(
+        db,
         `
-        SELECT ${item},t.batch_id,t.txn_type,t.qty_change,t.unit_cost_centavos,c.id AS category_id,c.name AS category_name,
-          CASE WHEN NOT EXISTS (
-            SELECT 1 FROM transactions later
-            WHERE later.batch_id=t.batch_id
-              AND later.occurred_at >= (($1::date+1)::timestamp AT TIME ZONE 'Asia/Manila')
-          ) THEN b.weighted_average_cost_centavos END AS current_cost
-        FROM transactions t JOIN items i ON i.id=t.item_id JOIN categories c ON c.id=i.category_id
-        JOIN batches b ON b.id=t.batch_id
-        WHERE t.occurred_at < (($1::date+1)::timestamp AT TIME ZONE 'Asia/Manila')
-          AND ($2::uuid IS NULL OR c.id=$2)
+        WITH future AS MATERIALIZED (
+          SELECT DISTINCT batch_id FROM transactions
+          WHERE occurred_at >= (($1::date+1)::timestamp AT TIME ZONE 'Asia/Manila')
+        ), ledger AS (
+          SELECT t.item_id,t.batch_id,t.txn_type::text,t.qty_change::bigint,t.unit_cost_centavos,
+            t.occurred_at,t.created_at,t.receipt_line,t.id,NULL::bigint AS current_cost
+          FROM transactions t JOIN future USING (batch_id)
+          WHERE t.occurred_at < (($1::date+1)::timestamp AT TIME ZONE 'Asia/Manila')
+          UNION ALL
+          SELECT t.item_id,t.batch_id,NULL,sum(t.qty_change),NULL,NULL,NULL,NULL,NULL,b.weighted_average_cost_centavos
+          FROM transactions t JOIN batches b ON b.id=t.batch_id
+          LEFT JOIN future f ON f.batch_id=t.batch_id
+          WHERE f.batch_id IS NULL
+          GROUP BY t.item_id,t.batch_id,b.weighted_average_cost_centavos
+        )
+        SELECT ${item},t.batch_id,t.txn_type,t.qty_change,t.unit_cost_centavos,
+          c.id AS category_id,c.name AS category_name,t.current_cost
+        FROM ledger t JOIN items i ON i.id=t.item_id JOIN categories c ON c.id=i.category_id
+        WHERE ($2::uuid IS NULL OR c.id=$2)
         ORDER BY c.name,i.name,i.id,t.batch_id,t.occurred_at,t.created_at,t.receipt_line,t.id
       `,
         [asOf, categoryId],
@@ -66,7 +77,7 @@ export function createReports(db: Pool) {
         string,
         { row: Ledger; qty: bigint; cost: bigint }
       >();
-      for (const row of rows) {
+      for await (const row of rows) {
         const prior = batches.get(row.batch_id) ?? { qty: 0n, cost: 0n };
         const change = BigInt(row.qty_change);
         const qty = prior.qty + change;

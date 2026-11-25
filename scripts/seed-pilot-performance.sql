@@ -15,7 +15,7 @@ INSERT INTO settings (id, clinic_name, dpo_name, dpo_email)
 VALUES (1, 'Performance fixture', 'Fixture DPO', 'dpo@example.test');
 
 INSERT INTO users (full_name, email, password_hash, role, privacy_acknowledged_at)
-VALUES ('Performance staff', 'performance@example.test', :'fixture_hash', 'STAFF', now());
+VALUES ('=SUM(1,2)', 'performance@example.test', :'fixture_hash', 'MANAGER', now());
 
 INSERT INTO storage_locations (code, name)
 SELECT 'PERF-' || location, 'Fixture location ' || location

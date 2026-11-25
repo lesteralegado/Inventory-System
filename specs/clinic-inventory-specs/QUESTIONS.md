@@ -127,6 +127,15 @@
   fixture because the architecture specifies no batch count.
 - Owner to confirm: Project maintainer.
 
+## 2026-11-25: Performance workload mix
+
+- Spec reference: Architecture section 7 and T8.3.
+- Question: Which filter mix and concurrent workload should qualify the list p95?
+- Option chosen (temporary): Measure first pages, selective filters, and deep
+  stock and transaction pages with four requests in flight, 25 rows per page,
+  and independent p95 results for each case.
+- Owner to confirm: Project maintainer.
+
 ## 2026-11-25: SMTP digest at pilot release
 
 - Spec reference: Deployment sections 5 and 7, FR-STOCK-006, and the build plan's pilot scope.
