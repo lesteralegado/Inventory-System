@@ -143,6 +143,16 @@
 - Option chosen (temporary): Keep the contracted free text with staff guidance and strict schemas. Document daily run-history review by the database owner until a failure notification is verified. Clinic operations and the data protection officer should confirm the free-text policy and review ownership before release acceptance.
 - Owner to confirm: Project maintainer.
 
+## 2026-11-25: Android Chrome installation coverage
+
+- Spec reference: AC-PWA-01 and UI section 1.
+- Question: Which Android and Chrome versions should the pilot's physical
+  installation check cover?
+- Option chosen (temporary): Record the device, Android version, Chrome
+  version, and observed launcher name and icon for the tested device. Keep
+  minimum supported versions open.
+- Owner to confirm: Project maintainer.
+
 Agents log unresolved ambiguities here. Format:
 
 ## YYYY-MM-DD: short title
