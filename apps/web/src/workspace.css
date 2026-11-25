@@ -233,7 +233,8 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .inventory-app button,
+  /* The navigation foreground and background need to change together. */
+  .inventory-app button:not(:where(.inventory-nav button)),
   .inventory-auth button {
     transition:
       background-color var(--interaction-time) ease-out,
