@@ -26,4 +26,5 @@
 - Ticket 14's iOS installation passed on staging. Its Android Chrome installation check remains open.
 - Transaction options, transaction detail, and report categories reject unknown query fields. Authenticated HTTP tests verify that each accepts an ordinary request and returns a validation error for an unsupported query field.
 - Transaction reversal rejects unknown query fields before any ledger write. The HTTP regression verifies that a valid reversal can still be submitted afterward.
+- PostgreSQL-backed approval tests verify staff and viewer access denials and the exact audit records for requests, approvals, and rejections, including requester and reviewer identities.
 

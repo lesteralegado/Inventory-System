@@ -599,6 +599,7 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
         .slice(5);
       return {
         agent,
+        userId: login.body.id,
         post: (path: string) =>
           agent.post("/api/v1" + path).set("X-CSRF-Token", csrf),
       };
@@ -636,6 +637,21 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
       .expect(202);
     expect(pending.body.status).toBe("PENDING");
     const decision = "/approvals/" + pending.body.id;
+    for (const email of [
+      "issue-staff@example.test",
+      "import-viewer@example.test",
+    ]) {
+      const restricted = await signIn(email);
+      await restricted.agent.get("/api/v1/approvals").expect(403);
+      await restricted
+        .post(decision + "/approve")
+        .send({})
+        .expect(403);
+      await restricted
+        .post(decision + "/reject")
+        .send({ decision_note: "Recount first" })
+        .expect(403);
+    }
     await balance(100);
     await requester
       .post("/adjustments")
@@ -692,6 +708,23 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
       .send({ decision_note: "Recount first" })
       .expect(200);
     await balance(78);
+    for (const [id, action, status] of [
+      [pending.body.id, "APPROVE", "APPROVED"],
+      [rejected.body.id, "REJECT", "REJECTED"],
+    ]) {
+      const { rows } = await database.query(
+        "SELECT action, performed_by, after_data FROM audit_log WHERE entity='approvals' AND entity_id=$1 ORDER BY id",
+        [id],
+      );
+      expect(rows).toEqual([
+        {
+          action: "CREATE",
+          performed_by: requester.userId,
+          after_data: { status: "PENDING" },
+        },
+        { action, performed_by: reviewer.userId, after_data: { status } },
+      ]);
+    }
   });
   it("filters and exports history and safely reverses ledger entries", async () => {
     const agent = request.agent(app);
