@@ -797,7 +797,11 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
       .get(endpoint)
       .query({ item_id: item!.id, type: "ISSUE" })
       .expect(200);
-    const restored = await reverse(issues.body.data[0].id).expect(201);
+    const issueId = issues.body.data[0].id;
+    const invalidQuery = await reverse(issueId).query({ unknown: "1" });
+    expect(invalidQuery.status).toBe(400);
+    expect(invalidQuery.body.error.code).toBe("VALIDATION_ERROR");
+    const restored = await reverse(issueId).expect(201);
     expect(restored.body.qty_change).toBe(1);
     const attempts = await Promise.all([
       reverse(original.id),

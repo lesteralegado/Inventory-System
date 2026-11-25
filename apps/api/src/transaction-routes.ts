@@ -60,6 +60,7 @@ export function createTransactionRoutes(database: Pool) {
   });
   router.post("/transactions/:id/reverse", async (req, res) => {
     requirePermission(res, "adjust");
+    parse(emptyQuery, req.query);
     const id = parse(z.uuid(), req.params.id);
     const { reason } = parse(reverseBody, req.body);
     res
