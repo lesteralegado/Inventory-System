@@ -12,3 +12,7 @@
 - [ ] Attach passing must-have acceptance, security disposition, and clinic sign-off for receiving, issuing, and alerts.
 
 Evidence: [Pilot QA audit](../../../docs/qa/QA-REPORT-2026-11-25.md).
+
+## Progress
+
+- The maintainer's Render Deploys entry confirms PR #10 merge commit `90589c6` auto-deployed in 28.5 seconds. Render lists `cc92424` as the previous deployment. The [matching CI run](https://github.com/lesteralegado/Inventory-System/actions/runs/45605692492) verified and published the image. HTTP health and seven passive HTTPS checks passed. Database isolation, authenticated staging acceptance, and a rollback rehearsal still need evidence.
