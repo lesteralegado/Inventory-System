@@ -1,5 +1,5 @@
 import type { Pool } from "pg";
-import { itemSource } from "./catalog.js";
+import { itemReferences, itemSource, selectedItemStock } from "./catalog.js";
 
 type Page = { page: number; page_size: number };
 type StockFilter = Page & {
@@ -17,20 +17,22 @@ export const alertTypes = [
   "NEAR_EXPIRY",
 ] as const;
 const today = "(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila')::date";
-const items = `
-  SELECT id AS item_id, name, sku, barcode, generic_name, unit, category_id,
+const stockItemFields = `id AS item_id, name, sku, barcode, generic_name, unit, category_id,
          category_name, storage_location_id, storage_location_name AS location_name,
-         reorder_level, on_hand, batch_count, nearest_expiry, status
-  FROM (${itemSource}) catalog WHERE is_active`;
+         reorder_level, on_hand, batch_count, nearest_expiry, status`;
 const alerts = `
-  SELECT status AS type, item_id, name, sku, on_hand,
+  WITH batch_stock AS MATERIALIZED (SELECT * FROM v_batch_stock),
+  item_units AS (SELECT item_id, sum(on_hand) AS on_hand FROM batch_stock GROUP BY item_id)
+  SELECT CASE WHEN COALESCE(s.on_hand, 0) = 0 THEN 'OUT' ELSE 'LOW' END AS type,
+         i.id AS item_id, i.name, i.sku, COALESCE(s.on_hand, 0)::float8 AS on_hand,
          NULL::uuid AS batch_id, NULL::text AS batch_number, NULL::text AS expiry_date
-  FROM (${items}) stock WHERE status IN ('OUT', 'LOW')
+  FROM items i LEFT JOIN item_units s ON s.item_id = i.id
+  WHERE i.is_active AND (COALESCE(s.on_hand, 0) = 0 OR s.on_hand BETWEEN 1 AND i.reorder_level)
   UNION ALL
   SELECT CASE WHEN b.expiry_date < ${today} THEN 'EXPIRED_WITH_STOCK'
               ELSE 'NEAR_EXPIRY' END, i.id, i.name, i.sku, s.on_hand::float8,
          b.id, b.batch_number::text, b.expiry_date::text
-  FROM batches b JOIN v_batch_stock s ON s.batch_id = b.id
+  FROM batches b JOIN batch_stock s ON s.batch_id = b.id
   JOIN items i ON i.id = b.item_id
   WHERE s.on_hand > 0
     AND b.expiry_date <= ${today} + COALESCE((SELECT near_expiry_days FROM settings WHERE id = 1), 90)`;
@@ -59,16 +61,19 @@ export function createStock(database: Pool) {
     order: string,
     args: unknown[],
     pagination: Page,
+    pageSource = "SELECT * FROM selected",
   ) {
     const { page, page_size } = pagination;
     const {
       rows: [result],
     } = await database.query(
-      `WITH filtered AS (${source})
+      `WITH filtered AS (${source}),
+       selected AS MATERIALIZED (
+         SELECT * FROM filtered ORDER BY ${order}
+         LIMIT $${args.length + 1} OFFSET $${args.length + 2}
+       ), page AS (${pageSource})
        SELECT (SELECT count(*)::int FROM filtered) AS total,
-              COALESCE((SELECT jsonb_agg(to_jsonb(p) ORDER BY ${order}) FROM
-                (SELECT * FROM filtered ORDER BY ${order}
-                 LIMIT $${args.length + 1} OFFSET $${args.length + 2}) p), '[]') AS data`,
+              COALESCE((SELECT jsonb_agg(to_jsonb(page) ORDER BY ${order}) FROM page), '[]') AS data`,
       [...args, page_size, (page - 1) * page_size],
     );
     return {
@@ -79,15 +84,22 @@ export function createStock(database: Pool) {
 
   return {
     items(query: StockFilter) {
+      const source = query.status ? itemSource : itemReferences;
+      const fields = query.status
+        ? stockItemFields
+        : "id AS item_id, catalog.*";
       return paged(
-        `SELECT * FROM (${items}) stock
-         WHERE ($1::text IS NULL OR status = $1)
+        `SELECT ${fields} FROM (${source}) catalog
+         WHERE is_active ${query.status ? "AND status = $1" : "AND $1::text IS NULL"}
            AND ($2::uuid IS NULL OR category_id = $2)
            AND ($3::uuid IS NULL OR storage_location_id = $3)
            AND ($4::text IS NULL OR strpos(lower(concat_ws(' ', name, sku, generic_name, barcode)), lower($4)) > 0)`,
         query.sort === "-name" ? "name DESC, item_id" : "name, item_id",
         [query.status, query.category_id, query.storage_location_id, query.q],
         query,
+        query.status
+          ? undefined
+          : `SELECT ${stockItemFields} FROM (${selectedItemStock}) catalog`,
       );
     },
     batches(

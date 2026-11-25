@@ -14,17 +14,43 @@ export interface CatalogQuery {
   include_inactive?: boolean;
 }
 
-export const itemSource = `
-  SELECT i.*, c.name AS category_name, s.name AS storage_location_name,
+export const itemReferences = `
+  SELECT i.*, c.name AS category_name, s.name AS storage_location_name
+  FROM items i
+  JOIN categories c ON c.id = i.category_id
+  LEFT JOIN storage_locations s ON s.id = i.storage_location_id
+`;
+
+function withItemStock(source: string, stockJoin: string) {
+  return `
+  SELECT i.*,
     stock.on_hand::float8 AS on_hand, stock.batch_count::float8 AS batch_count,
     stock.nearest_expiry::text AS nearest_expiry,
     CASE WHEN stock.on_hand = 0 THEN 'OUT'
          WHEN stock.on_hand > 0 AND stock.on_hand <= i.reorder_level THEN 'LOW' ELSE 'OK' END AS status
-  FROM items i
-  JOIN categories c ON c.id = i.category_id
-  LEFT JOIN storage_locations s ON s.id = i.storage_location_id
-  JOIN v_item_stock stock ON stock.item_id = i.id
-`;
+  FROM (${source}) i ${stockJoin}`;
+}
+
+export const itemSource = withItemStock(
+  itemReferences,
+  "JOIN v_item_stock stock ON stock.item_id = i.id",
+);
+
+// Read ledger rows for the visible items after filtering and pagination.
+export const selectedItemStock = withItemStock(
+  "SELECT * FROM selected",
+  `CROSS JOIN LATERAL (
+    SELECT COALESCE(sum(batch.on_hand), 0)::bigint AS on_hand,
+           count(*) FILTER (WHERE batch.on_hand > 0) AS batch_count,
+           min(batch.expiry_date) FILTER (WHERE batch.on_hand > 0) AS nearest_expiry
+    FROM (
+      SELECT b.expiry_date, COALESCE(sum(t.qty_change), 0) AS on_hand
+      FROM batches b LEFT JOIN transactions t ON t.batch_id = b.id
+      WHERE b.item_id = i.id
+      GROUP BY b.id
+    ) batch
+  ) stock`,
+);
 
 export function createCatalog(database: Pool) {
   async function list(table: CatalogTable, query: CatalogQuery) {
@@ -51,18 +77,23 @@ export function createCatalog(database: Pool) {
     } else if (table === "suppliers" && query.q) {
       filter((p) => `strpos(lower(name), lower(${p})) > 0`, query.q);
     }
+    const pageBeforeStock = table === "items" && !query.status;
     const source =
-      table === "items" ? `(${itemSource}) AS catalog_items` : table;
+      table === "items"
+        ? `(${pageBeforeStock ? itemReferences : itemSource}) AS catalog_items`
+        : table;
     const where = filters.length ? "WHERE " + filters.join(" AND ") : "";
     const order = query.sort === "-name" ? "name DESC, id" : "name ASC, id";
     const limit = "$" + (values.length + 1);
     const offset = "$" + (values.length + 2);
+    const selected = `SELECT * FROM matches ORDER BY ${order} LIMIT ${limit} OFFSET ${offset}`;
     const { rows } = await database.query<{
       data: CatalogRow[];
       total: number;
     }>(
       `WITH matches AS (SELECT * FROM ${source} ${where}),
-          page AS (SELECT * FROM matches ORDER BY ${order} LIMIT ${limit} OFFSET ${offset})
+          selected AS MATERIALIZED (${selected}),
+          page AS (${pageBeforeStock ? selectedItemStock : "SELECT * FROM selected"})
        SELECT COALESCE((SELECT jsonb_agg(to_jsonb(page) ORDER BY ${order}) FROM page), '[]') AS data,
           (SELECT count(*)::int FROM matches) AS total`,
       [...values, query.page_size, (query.page - 1) * query.page_size],

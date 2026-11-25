@@ -115,6 +115,27 @@
   under the existing export event.
 - Owner to confirm: Project maintainer.
 
+## 2026-11-25: Performance fixture sizes
+
+- Spec reference: Architecture section 7, Testing and Acceptance section 1,
+  and T8.3.
+- Question: Which fixture should be used when the test plan and architecture
+  give different inventory and ledger sizes?
+- Option chosen (temporary): Run both the build-plan fixture with 500 items,
+  3,000 batches, and 100,000 transactions and a separate architecture fixture
+  with 10,000 items and 200,000 transactions. Use 12,000 batches for the larger
+  fixture because the architecture specifies no batch count.
+- Owner to confirm: Project maintainer.
+
+## 2026-11-25: SMTP digest at pilot release
+
+- Spec reference: Deployment sections 5 and 7, FR-STOCK-006, and the build plan's pilot scope.
+- Question: Does the release checklist require daily digest delivery when the
+  build plan defers Should-have features?
+- Option chosen (temporary): Track digest delivery as a deferred scope item.
+  Keep the uptime alert delivery test in the pilot gate.
+- Owner to confirm: Project maintainer.
+
 Agents log unresolved ambiguities here. Format:
 
 ## YYYY-MM-DD: short title
