@@ -662,24 +662,42 @@ function ReceiptView({ receipt }: { receipt: SavedReceipt }) {
         )}
       </dl>
       <div className="receipt-table mobile-card-table">
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Item</th>
-              <th scope="col">Batch</th>
-              <th scope="col">Expiry</th>
-              <th scope="col">Quantity</th>
-              <th scope="col">Unit cost</th>
+        <table role="table">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th role="columnheader" scope="col">
+                Item
+              </th>
+              <th role="columnheader" scope="col">
+                Batch
+              </th>
+              <th role="columnheader" scope="col">
+                Expiry
+              </th>
+              <th role="columnheader" scope="col">
+                Quantity
+              </th>
+              <th role="columnheader" scope="col">
+                Unit cost
+              </th>
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup">
             {receipt.lines.map((line) => (
-              <tr key={line.transaction_id}>
-                <td data-column="Item">{line.item_name}</td>
-                <td data-column="Batch">{line.batch_number}</td>
-                <td data-column="Expiry">{line.expiry_date || "—"}</td>
-                <td data-column="Quantity">{line.quantity}</td>
-                <td data-column="Unit cost">
+              <tr role="row" key={line.transaction_id}>
+                <td role="cell" data-column="Item">
+                  {line.item_name}
+                </td>
+                <td role="cell" data-column="Batch">
+                  {line.batch_number}
+                </td>
+                <td role="cell" data-column="Expiry">
+                  {line.expiry_date || "—"}
+                </td>
+                <td role="cell" data-column="Quantity">
+                  {line.quantity}
+                </td>
+                <td role="cell" data-column="Unit cost">
                   {money(BigInt(line.unit_cost_centavos))}
                 </td>
               </tr>

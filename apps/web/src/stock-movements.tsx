@@ -224,7 +224,7 @@ export function MovementForm({
                 >
                   Cancel
                 </button>
-                <button className="ops-primary">Review movement</button>
+                <button className="workspace-primary">Review movement</button>
               </div>
             </div>
           </form>
@@ -242,7 +242,7 @@ export function MovementForm({
                   Back to movement
                 </button>
                 <button
-                  className="ops-primary"
+                  className="workspace-primary"
                   disabled={busy}
                   onClick={() => void confirm()}
                 >
@@ -393,7 +393,7 @@ export function Approvals({
                 ) : (
                   <div className="movement-actions">
                     <button
-                      className="ops-primary"
+                      className="workspace-primary"
                       disabled={busy}
                       onClick={() => void decide(row.id, "approve")}
                     >

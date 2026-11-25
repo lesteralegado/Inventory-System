@@ -91,12 +91,14 @@
   color: var(--accent);
   font-weight: 650;
 }
-@media screen and (max-width: 639px) {
-  .item-import .ops-table td[data-column] {
-    border: 0;
-    padding-block: 0.25rem;
-  }
-  .item-import .ops-table tr {
-    padding-block: 0.5rem;
+@media screen {
+  @container (max-width: 37rem) {
+    .item-import .ops-table td[data-column] {
+      border: 0;
+      padding-block: 0.25rem;
+    }
+    .item-import .ops-table tr {
+      padding-block: 0.5rem;
+    }
   }
 }

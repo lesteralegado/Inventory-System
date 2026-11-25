@@ -111,7 +111,9 @@ export default function Transactions({
   const [data, setData] = useState<Page>();
   const [selected, setSelected] = useState<string>();
   const [detail, setDetail] = useState<Row>();
+  const listRegion = useRef<HTMLDivElement>(null);
   const detailRegion = useRef<HTMLElement>(null);
+  const detailTrigger = useRef<HTMLButtonElement>(null);
   const [error, setError] = useState("");
   const [detailError, setDetailError] = useState("");
   const [reversedId, setReversedId] = useState<string>();
@@ -251,7 +253,7 @@ export default function Transactions({
           label="Performed by"
           choices={options?.users ?? []}
         />
-        <button className="ops-primary">Apply filters</button>
+        <button className="workspace-primary">Apply filters</button>
       </form>
       {optionsError && (
         <p role="alert">
@@ -278,26 +280,54 @@ export default function Transactions({
       {data && data.data.length > 0 && (
         <div
           className="ops-table transaction-table"
+          ref={listRegion}
           tabIndex={0}
           role="region"
           aria-label="Transaction history table"
         >
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Date and time</th>
-                <th scope="col">Type</th>
-                <th scope="col">Item</th>
-                <th scope="col">Batch</th>
-                <th scope="col">Quantity</th>
-                <th scope="col">Destination or reason</th>
-                <th scope="col">Performed by</th>
+          <table role="table">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th scope="col" role="columnheader">
+                  Item
+                </th>
+                <th scope="col" role="columnheader">
+                  Date and time
+                </th>
+                <th scope="col" role="columnheader">
+                  Type
+                </th>
+                <th scope="col" role="columnheader">
+                  Batch
+                </th>
+                <th scope="col" role="columnheader">
+                  Quantity
+                </th>
+                <th scope="col" role="columnheader">
+                  Destination or reason
+                </th>
+                <th scope="col" role="columnheader">
+                  Performed by
+                </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {data.data.map((row) => (
-                <tr key={row.id}>
-                  <td>
+                <tr role="row" key={row.id}>
+                  <th scope="row" role="rowheader" className="transaction-item">
+                    <button
+                      className="ops-item"
+                      aria-expanded={selected === row.id}
+                      onClick={(event) => {
+                        detailTrigger.current = event.currentTarget;
+                        open(row.id);
+                      }}
+                    >
+                      {row.item_name}
+                    </button>
+                    <small>{row.sku}</small>
+                  </th>
+                  <td role="cell">
                     <span
                       className="transaction-mobile-label"
                       aria-hidden="true"
@@ -306,7 +336,7 @@ export default function Transactions({
                     </span>
                     {dateTime.format(new Date(row.occurred_at))}
                   </td>
-                  <td>
+                  <td role="cell">
                     <span
                       className="transaction-mobile-label"
                       aria-hidden="true"
@@ -315,17 +345,7 @@ export default function Transactions({
                     </span>
                     {types[row.txn_type]}
                   </td>
-                  <td className="transaction-item">
-                    <button
-                      className="ops-item"
-                      aria-expanded={selected === row.id}
-                      onClick={() => open(row.id)}
-                    >
-                      {row.item_name}
-                    </button>
-                    <small>{row.sku}</small>
-                  </td>
-                  <td>
+                  <td role="cell">
                     <span
                       className="transaction-mobile-label"
                       aria-hidden="true"
@@ -335,6 +355,7 @@ export default function Transactions({
                     {row.batch_number}
                   </td>
                   <td
+                    role="cell"
                     className={
                       row.qty_change < 0 ? "transaction-out" : "transaction-in"
                     }
@@ -348,7 +369,7 @@ export default function Transactions({
                     {row.qty_change > 0 ? "+" : ""}
                     {row.qty_change}
                   </td>
-                  <td>
+                  <td role="cell">
                     <span
                       className="transaction-mobile-label"
                       aria-hidden="true"
@@ -357,7 +378,7 @@ export default function Transactions({
                     </span>
                     {row.destination ?? row.reason ?? "—"}
                   </td>
-                  <td>
+                  <td role="cell">
                     <span
                       className="transaction-mobile-label"
                       aria-hidden="true"
@@ -415,6 +436,9 @@ export default function Transactions({
             <button
               onClick={() => {
                 setSelected(undefined);
+                const trigger = detailTrigger.current;
+                if (trigger?.isConnected) trigger.focus();
+                else listRegion.current?.focus();
                 setDetail(undefined);
                 setDetailError("");
                 setReversedId(undefined);

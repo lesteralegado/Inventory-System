@@ -175,8 +175,13 @@ export function Catalog({ editable }: { editable: boolean }) {
     setError("");
     setRevision((value) => value + 1);
   }
+  const itemTrigger = useRef<HTMLElement | null>(null);
   function open(id: string) {
     if (selectedId === id) return;
+    itemTrigger.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
     setDetail(undefined);
     setDetailError("");
     setSelectedId(id);
@@ -245,7 +250,7 @@ export function Catalog({ editable }: { editable: boolean }) {
               />{" "}
               Include inactive
             </label>
-            <button className="ops-primary">Search</button>
+            <button className="workspace-primary">Search</button>
           </form>
           <ActionForm
             label="Look up code"
@@ -282,20 +287,30 @@ export function Catalog({ editable }: { editable: boolean }) {
           {items &&
             (items.data.length ? (
               <div className="catalog-table mobile-card-table">
-                <table>
-                  <thead>
-                    <tr>
-                      <th scope="col">Item</th>
-                      <th scope="col">SKU</th>
-                      <th scope="col">Category</th>
-                      <th scope="col">On hand</th>
-                      <th scope="col">Status</th>
+                <table role="table">
+                  <thead role="rowgroup">
+                    <tr role="row">
+                      <th role="columnheader" scope="col">
+                        Item
+                      </th>
+                      <th role="columnheader" scope="col">
+                        SKU
+                      </th>
+                      <th role="columnheader" scope="col">
+                        Category
+                      </th>
+                      <th role="columnheader" scope="col">
+                        On hand
+                      </th>
+                      <th role="columnheader" scope="col">
+                        Status
+                      </th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody role="rowgroup">
                     {items.data.map((item) => (
-                      <tr key={item.id}>
-                        <td>
+                      <tr role="row" key={item.id}>
+                        <td role="cell">
                           <button
                             className="ops-item"
                             onClick={() => open(item.id)}
@@ -303,12 +318,16 @@ export function Catalog({ editable }: { editable: boolean }) {
                             {item.name}
                           </button>
                         </td>
-                        <td data-column="SKU">{item.sku}</td>
-                        <td data-column="Category">{item.category_name}</td>
-                        <td data-column="On hand">
+                        <td role="cell" data-column="SKU">
+                          {item.sku}
+                        </td>
+                        <td role="cell" data-column="Category">
+                          {item.category_name}
+                        </td>
+                        <td role="cell" data-column="On hand">
                           {item.on_hand.toLocaleString("en-PH")}
                         </td>
-                        <td data-column="Status">
+                        <td role="cell" data-column="Status">
                           <span
                             className="ops-status"
                             data-type={
@@ -360,6 +379,7 @@ export function Catalog({ editable }: { editable: boolean }) {
               close={() => {
                 setDetail(undefined);
                 setSelectedId(undefined);
+                itemTrigger.current?.focus();
               }}
             />
           )}
@@ -607,6 +627,7 @@ export function ItemPanel({
   refresh,
   close,
   actions,
+  headingLevel = 3,
 }: {
   item: ItemDetail;
   editable: boolean;
@@ -615,7 +636,14 @@ export function ItemPanel({
   refresh: () => void;
   close: () => void;
   actions?: import("react").ReactNode;
+  headingLevel?: 2 | 3;
 }) {
+  const Heading = headingLevel === 2 ? "h2" : "h3";
+  const SectionHeading = headingLevel === 2 ? "h3" : "h4";
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    heading.current?.focus();
+  }, [item.id]);
   const [includeEmpty, setIncludeEmpty] = useState(false);
   const batches = item.batches.filter(
     (batch) => includeEmpty || batch.on_hand > 0,
@@ -625,7 +653,9 @@ export function ItemPanel({
     <section className="item-record">
       <header className="item-detail-heading">
         <div>
-          <h3>{item.name}</h3>
+          <Heading ref={heading} tabIndex={-1}>
+            {item.name}
+          </Heading>
           <p className="ops-muted">
             {item.sku} · {item.on_hand} {item.unit} on hand
           </p>
@@ -633,52 +663,7 @@ export function ItemPanel({
         <button onClick={close}>Close item</button>
       </header>
       {actions}
-      <dl>
-        <dt>SKU</dt>
-        <dd>{item.sku}</dd>
-        <dt>Barcode</dt>
-        <dd>{item.barcode || "None"}</dd>
-        <dt>Generic name</dt>
-        <dd>{item.generic_name || "None"}</dd>
-        <dt>Category</dt>
-        <dd>{item.category_name}</dd>
-        <dt>Unit</dt>
-        <dd>{item.unit}</dd>
-        <dt>Storage location</dt>
-        <dd>{item.storage_location_name || "None"}</dd>
-        <dt>On hand</dt>
-        <dd>{item.on_hand}</dd>
-        <dt>Batches with stock</dt>
-        <dd>
-          {item.batch_count ??
-            batches.filter((batch) => batch.on_hand > 0).length}
-        </dd>
-        <dt>Nearest expiry</dt>
-        <dd>{item.nearest_expiry || "None"}</dd>
-        <dt>Reorder level</dt>
-        <dd>{item.reorder_level}</dd>
-        <dt>Status</dt>
-        <dd>{item.is_active ? stockLabel[item.status] : "Inactive"}</dd>
-        <dt>Tracks expiry</dt>
-        <dd>{item.has_expiry ? "Yes" : "No"}</dd>
-        <dt>Controlled substance</dt>
-        <dd>{item.is_controlled ? "Yes" : "No"}</dd>
-        <dt>Last movement</dt>
-        <dd>
-          {item.last_movement_at
-            ? new Date(item.last_movement_at).toLocaleString("en-PH", {
-                timeZone: "Asia/Manila",
-              })
-            : "None"}
-        </dd>
-        {item.notes && (
-          <>
-            <dt>Notes</dt>
-            <dd>{item.notes}</dd>
-          </>
-        )}
-      </dl>
-      <h4>Batches</h4>
+      <SectionHeading>Batches</SectionHeading>
       {item.batches.some((batch) => batch.on_hand <= 0) && (
         <label>
           <input
@@ -690,7 +675,7 @@ export function ItemPanel({
         </label>
       )}
       {batches.length ? (
-        <ul>
+        <ul className="batch-register">
           {batches.map((batch) => (
             <li key={batch.id}>
               {batch.batch_number} · {batch.on_hand} on hand
@@ -734,7 +719,7 @@ export function ItemPanel({
             : "No batches recorded."}
         </p>
       )}
-      <h4>Transaction history</h4>
+      <SectionHeading>Transaction history</SectionHeading>
       {item.transactions.length ? (
         <ul>
           {item.transactions.map((transaction) => (
@@ -746,6 +731,54 @@ export function ItemPanel({
       ) : (
         <p>No transactions recorded.</p>
       )}
+      <details className="item-facts">
+        <summary>Item information</summary>
+        <dl>
+          <dt>SKU</dt>
+          <dd>{item.sku}</dd>
+          <dt>Barcode</dt>
+          <dd>{item.barcode || "None"}</dd>
+          <dt>Generic name</dt>
+          <dd>{item.generic_name || "None"}</dd>
+          <dt>Category</dt>
+          <dd>{item.category_name}</dd>
+          <dt>Unit</dt>
+          <dd>{item.unit}</dd>
+          <dt>Storage location</dt>
+          <dd>{item.storage_location_name || "None"}</dd>
+          <dt>On hand</dt>
+          <dd>{item.on_hand}</dd>
+          <dt>Batches with stock</dt>
+          <dd>
+            {item.batch_count ??
+              batches.filter((batch) => batch.on_hand > 0).length}
+          </dd>
+          <dt>Nearest expiry</dt>
+          <dd>{item.nearest_expiry || "None"}</dd>
+          <dt>Reorder level</dt>
+          <dd>{item.reorder_level}</dd>
+          <dt>Status</dt>
+          <dd>{item.is_active ? stockLabel[item.status] : "Inactive"}</dd>
+          <dt>Tracks expiry</dt>
+          <dd>{item.has_expiry ? "Yes" : "No"}</dd>
+          <dt>Controlled substance</dt>
+          <dd>{item.is_controlled ? "Yes" : "No"}</dd>
+          <dt>Last movement</dt>
+          <dd>
+            {item.last_movement_at
+              ? new Date(item.last_movement_at).toLocaleString("en-PH", {
+                  timeZone: "Asia/Manila",
+                })
+              : "None"}
+          </dd>
+          {item.notes && (
+            <>
+              <dt>Notes</dt>
+              <dd>{item.notes}</dd>
+            </>
+          )}
+        </dl>
+      </details>
       {editable && (
         <details>
           <summary>Edit item</summary>

@@ -6,16 +6,15 @@
 .ops-view {
   min-width: 0;
   display: grid;
-  gap: 1.5rem;
+  gap: var(--space-6);
 }
 
 .ops-view h2 {
-  font-size: 1.75rem;
   letter-spacing: -0.025em;
 }
 
 .ops-view h3 {
-  font-size: 1.125rem;
+  font-size: var(--type-section);
   overflow-wrap: anywhere;
 }
 
@@ -28,67 +27,74 @@
   gap: 0.5rem;
 }
 
-.inventory-app .ops-primary {
-  background: var(--accent);
-  color: white;
-  border-color: var(--accent);
-}
-
-.inventory-app .ops-primary:hover {
-  background: var(--deep-green);
-}
-
 .dashboard-register {
   display: grid;
-  grid-template-columns: minmax(15rem, 0.75fr) minmax(0, 1.5fr);
-  gap: clamp(1.25rem, 3vw, 3rem);
-  align-items: start;
+  gap: var(--space-6);
 }
+@container (min-width: 58rem) {
+  .dashboard-view {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+  .dashboard-view > :is(.dashboard-heading, .loading-rows, .ops-message),
+  .dashboard-summary {
+    grid-column: 1 / -1;
+  }
+  .dashboard-register {
+    display: contents;
+  }
+}
+
 .dashboard-summary {
-  padding: clamp(1rem, 2vw, 1.5rem);
-  background: var(--deep-green);
-  color: white;
+  min-inline-size: 0;
 }
 .dashboard-summary h3 {
-  margin-block-end: 0.8rem;
-  color: inherit;
+  margin-block-end: var(--space-2);
 }
 .alert-register {
   display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
 }
 .inventory-app .alert-register button {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0.75rem;
+  gap: var(--space-2);
   align-items: center;
   background: transparent;
-  color: white;
   border: 0;
-  border-block-start: 1px solid rgb(255 255 255 / 28%);
   border-radius: 0;
-  padding: 0.7rem 0.25rem;
+  padding: var(--space-3) var(--space-4);
   text-align: start;
+  line-height: 1.3;
+}
+.inventory-app .alert-register button + button {
+  border-inline-start: 1px solid var(--rule);
 }
 .inventory-app .alert-register button:hover {
-  background: rgb(255 255 255 / 12%);
+  background: var(--rail);
 }
 .inventory-app .alert-register button:focus-visible {
-  outline-color: white;
   outline-offset: -2px;
 }
 .alert-register strong {
-  font-size: 1.35rem;
+  color: var(--muted);
+  font-size: var(--type-record);
   font-variant-numeric: tabular-nums;
 }
-
 .alert-register button[data-active="true"] strong {
-  color: #ffdc97;
-  text-decoration: underline;
-  text-underline-offset: 0.18em;
+  color: var(--warning);
+}
+.alert-register
+  :is([data-type="OUT"], [data-type="EXPIRED_WITH_STOCK"])[data-active="true"]
+  strong {
+  color: var(--danger);
 }
 .alert-register small {
   display: block;
-  color: #d9e8e4;
+  color: var(--muted);
 }
 .dashboard-attention {
   min-inline-size: 0;
@@ -129,7 +135,8 @@
   display: grid;
   justify-items: end;
   gap: 0.2rem;
-  font-size: 0.875rem;
+  font-size: var(--type-small);
+  font-variant-numeric: tabular-nums;
 }
 
 .inventory-app .ops-item {
@@ -147,6 +154,11 @@
   text-align: start;
 }
 
+.inventory-app .ops-item:hover {
+  color: var(--deep-green);
+  text-decoration-color: currentColor;
+}
+
 .ops-muted {
   display: block;
   color: var(--muted);
@@ -158,21 +170,20 @@
   width: fit-content;
   padding: 0.15rem 0.45rem;
   border-radius: 0.3rem;
-  background: #e5f0e9;
-  color: #234d3b;
-  white-space: nowrap;
+  background: var(--success-surface);
+  color: var(--success);
 }
 
 .ops-status[data-type="OUT"],
 .ops-status[data-type="EXPIRED_WITH_STOCK"] {
-  background: #fae9e6;
-  color: #832823;
+  background: var(--danger-surface);
+  color: var(--danger);
 }
 
 .ops-status[data-type="LOW"],
 .ops-status[data-type="NEAR_EXPIRY"] {
-  background: #f7eedb;
-  color: #644606;
+  background: var(--warning-surface);
+  color: var(--warning);
 }
 
 .ops-filters,
@@ -192,14 +203,8 @@
   font-weight: 600;
 }
 
-.ops-field input,
-.ops-field select {
-  width: 100%;
-  padding: 0.45rem 0.65rem;
-  border: 1px solid var(--control-rule);
-  border-radius: 0.45rem;
-  background: var(--surface);
-  color: var(--ink);
+.ops-field :is(input:not([type="checkbox"], [type="radio"]), select) {
+  inline-size: 100%;
 }
 
 .ops-table {
@@ -256,13 +261,24 @@
   margin-block-end: 1rem;
 }
 
-@media (max-width: 900px) {
-  .dashboard-register {
-    grid-template-columns: minmax(0, 1fr);
+@container (max-width: 44rem) {
+  .alert-register {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-}
 
-@media (max-width: 640px) {
+  .inventory-app .alert-register button {
+    padding: var(--space-2) var(--space-3);
+    font-size: var(--type-small);
+  }
+
+  .inventory-app .alert-register button:nth-child(3) {
+    border-inline-start: 0;
+  }
+
+  .inventory-app .alert-register button:nth-child(n + 3) {
+    border-block-start: 1px solid var(--rule);
+  }
+
   .stock-table {
     overflow: visible;
     border: 0;
@@ -286,8 +302,7 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.75rem 1rem;
     padding: 0.75rem 1rem 1rem;
-    border: 1px solid var(--rule);
-    border-radius: 0.75rem;
+    border-block-start: 1px solid var(--control-rule);
     background: var(--surface);
   }
 
@@ -315,7 +330,9 @@
     color: var(--muted);
     font-size: 0.8125rem;
   }
+}
 
+@container (max-width: 31rem) {
   .ops-filters {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -342,40 +359,45 @@
   min-height: 44px;
 }
 
-@media screen and (max-width: 639px) {
-  .mobile-card-table table {
-    width: 100%;
-    min-width: 0;
-  }
+@media screen {
+  @container (max-width: 37rem) {
+    .mobile-card-table table {
+      width: 100%;
+      min-width: 0;
+    }
 
-  .mobile-card-table thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
+    .mobile-card-table thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
 
-  .mobile-card-table tbody,
-  .mobile-card-table tr {
-    display: block;
-  }
+    .mobile-card-table tbody,
+    .mobile-card-table tr {
+      display: block;
+    }
 
-  .mobile-card-table tr {
-    border-block-end: 1px solid var(--rule);
-  }
+    .mobile-card-table tr {
+      border-block-end: 1px solid var(--rule);
+    }
 
-  .mobile-card-table td[data-column] {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 0.5rem;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
+    .mobile-card-table td[data-column] {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 0.5rem;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      text-align: start;
+    }
 
-  .mobile-card-table td[data-column]::before {
-    content: attr(data-column);
-    font-weight: 600;
+    .mobile-card-table td[data-column]::before {
+      content: attr(data-column);
+      color: var(--muted);
+      font-size: var(--type-small);
+      font-weight: 500;
+    }
   }
 }
 
@@ -443,25 +465,11 @@
 .ops-view > p[role="status"] {
   font-variant-numeric: tabular-nums;
 }
-@media (max-width: 640px) {
-  .dashboard-register {
-    gap: 1.25rem;
-  }
-  .alert-register {
+
+@container (max-width: 25rem) {
+  .inventory-app .inventory-content :is(.catalog, .reports-view) .ledger-tabs {
+    display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: 1rem;
-  }
-  .inventory-app .alert-register button {
-    font-size: 0.875rem;
-  }
-  .alert-register small {
-    font-size: 0.75rem;
-  }
-  .inventory-content .stock-table tbody tr,
-  .inventory-content .transaction-table tbody tr {
-    border: 0;
-    border-block-start: 1px solid var(--control-rule);
-    border-radius: 0;
-    padding: 0.7rem 0.75rem 1rem;
+    gap: 0;
   }
 }

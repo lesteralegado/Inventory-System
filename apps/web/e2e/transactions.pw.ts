@@ -79,4 +79,6 @@ test("a manager filters transactions and opens the linked reversal", async ({
   await expect(
     page.getByRole("region", { name: "Transaction details" }),
   ).toContainText("Duplicate receiving");
+  await page.getByRole("button", { name: "Close details" }).click();
+  await expect(page.getByRole("button", { name: "Gauze" })).toBeFocused();
 });

@@ -27,6 +27,7 @@ export function GlobalItemSearch({
   const [matches, setMatches] = useState<SearchItem[]>([]);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
 
   function open(id: string) {
     setMatches([]);
@@ -73,19 +74,42 @@ export function GlobalItemSearch({
   }
 
   return (
-    <div className="global-item-search">
+    <div
+      className="global-item-search"
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          setMatches([]);
+          setMessage("");
+        }
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || (!matches.length && !message)) return;
+        event.preventDefault();
+        setMatches([]);
+        setMessage("");
+        input.current?.focus();
+      }}
+    >
       <form
         role="search"
         aria-label="Inventory item search"
         onSubmit={(event) => {
           event.preventDefault();
           const code = new FormData(event.currentTarget).get("code");
-          if (!busy && typeof code === "string") void search(code, true);
+          if (!busy && typeof code === "string") {
+            input.current?.focus();
+            void search(code, true);
+          }
         }}
       >
         <input
+          ref={input}
           type="search"
           name="code"
+          onChange={() => {
+            setMatches([]);
+            setMessage("");
+          }}
           aria-label="Search inventory by name, SKU or barcode"
           placeholder="Find an item"
           maxLength={200}
@@ -97,17 +121,39 @@ export function GlobalItemSearch({
           onCode={(code) => void search(code, false)}
         />
       </form>
-      {message && <p role="status">{message}</p>}
       {!!matches.length && (
-        <ul>
-          {matches.map((item) => (
-            <li key={item.id}>
-              <button type="button" onClick={() => open(item.id)}>
-                {item.name} ({item.sku})
-              </button>
-            </li>
-          ))}
-        </ul>
+        <div className="global-search-results">
+          <div className="global-search-summary">
+            <p role="status">
+              {matches.length} matching{" "}
+              {matches.length === 1 ? "item" : "items"}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setMatches([]);
+                input.current?.focus();
+              }}
+            >
+              Dismiss
+            </button>
+          </div>
+          <ul aria-label="Matching items">
+            {matches.map((item) => (
+              <li key={item.id}>
+                <button type="button" onClick={() => open(item.id)}>
+                  <span>{item.name}</span>
+                  <small>{item.sku}</small>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {message && (
+        <p role="status" className="global-search-message">
+          {message}
+        </p>
       )}
     </div>
   );
@@ -141,8 +187,7 @@ export function ScanButton({
         >
           <path d="M3 8V4h4m10 0h4v4m0 8v4h-4M7 20H3v-4M7 8v8m3-8v8m4-8v8m3-8v8" />
         </svg>
-        <span className="scan-label">Scan with camera</span>
-        <span className="scan-short-label" aria-hidden="true">Scan</span>
+        <span>Scan</span>
       </button>
       {open && (
         <CameraScanner
@@ -236,12 +281,19 @@ function CameraScanner({
       aria-labelledby="camera-scanner-title"
       onCancel={(event) => {
         event.preventDefault();
+        event.currentTarget.close();
         onClose();
       }}
     >
       <header>
         <h2 id="camera-scanner-title">Scan an item</h2>
-        <button type="button" onClick={onClose}>
+        <button
+          type="button"
+          onClick={() => {
+            dialog.current?.close();
+            onClose();
+          }}
+        >
           Cancel
         </button>
       </header>

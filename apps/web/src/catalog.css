@@ -70,12 +70,20 @@
 .catalog-reference {
   min-width: 0;
 }
-.item-record > :is(h4, .item-detail-heading) {
+.item-record > :is(h3, h4, .item-detail-heading) {
   border-block-end: 1px solid var(--rule);
   padding-block-end: 0.5rem;
 }
 .item-record > :is(ul, ol) {
   padding-inline-start: 1.3rem;
+}
+.item-record > .batch-register {
+  padding: 0;
+  list-style: none;
+}
+.item-record > :is(h3, h4) {
+  margin-block: var(--space-6) var(--space-2);
+  font-size: var(--type-section);
 }
 .item-record > :is(ul, ol) > li {
   padding-block: 0.65rem;
@@ -85,15 +93,17 @@
   color: var(--muted);
   background: var(--rail);
 }
-@media screen and (max-width: 639px) {
-  .inventory-content .catalog-table td {
-    padding: 0.25rem 0.65rem;
-  }
-  .inventory-content .catalog-table td:first-child {
-    display: block;
-    padding-block-start: 0.45rem;
-  }
-  .inventory-content .catalog-table td:last-child {
-    padding-block-end: 0.65rem;
+@media screen {
+  @container (max-width: 37rem) {
+    .inventory-content .catalog-table td {
+      padding: 0.25rem 0.65rem;
+    }
+    .inventory-content .catalog-table td:first-child {
+      display: block;
+      padding-block-start: 0.45rem;
+    }
+    .inventory-content .catalog-table td:last-child {
+      padding-block-end: 0.65rem;
+    }
   }
 }

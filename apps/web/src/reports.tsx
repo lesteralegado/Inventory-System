@@ -106,20 +106,26 @@ function ReportTable({
       aria-label={label}
       tabIndex={0}
     >
-      <table>
+      <table role="table">
         <caption>{label}</caption>
-        <thead>
-          <tr>
+        <thead role="rowgroup">
+          <tr role="row">
             {columns.map(([key, title]) => (
-              <th key={key} scope="col" data-numeric={numeric(key)}>
+              <th
+                role="columnheader"
+                key={key}
+                scope="col"
+                data-numeric={numeric(key)}
+              >
                 {title}
               </th>
             ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           {rows.map((row) => (
             <tr
+              role="row"
               key={
                 String(
                   row.transaction_id ??
@@ -133,7 +139,12 @@ function ReportTable({
               }
             >
               {columns.map(([key, title]) => (
-                <td key={key} data-column={title} data-numeric={numeric(key)}>
+                <td
+                  role="cell"
+                  key={key}
+                  data-column={title}
+                  data-numeric={numeric(key)}
+                >
                   {cell(key, row[key])}
                 </td>
               ))}
@@ -300,7 +311,7 @@ function ReportPanel({
             />
           </label>
         )}
-        <button className="ops-primary">Run report</button>
+        <button className="workspace-primary">Run report</button>
       </form>
       {categoryError && (
         <p role="alert">

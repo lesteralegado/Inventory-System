@@ -202,7 +202,7 @@ export function Dashboard({
               <button onClick={openReceive}>Receive stock</button>
             )}
             {openIssue && (
-              <button className="ops-primary" onClick={openIssue}>
+              <button className="workspace-primary" onClick={openIssue}>
                 Issue stock
               </button>
             )}
@@ -425,7 +425,7 @@ export function StockList({ openItem }: { openItem: OpenItem }) {
             ))}
           </select>
         </label>
-        <button className="ops-primary">Apply filters</button>
+        <button className="workspace-primary">Apply filters</button>
       </form>
       {(categories.failed || locations.failed) && (
         <p role="alert">
@@ -650,6 +650,7 @@ function StockItemPanel({
     <>
       <ItemPanel
         item={item}
+        headingLevel={2}
         actions={
           <>
             {item.is_active && (onReceive || onIssue) && (
@@ -660,7 +661,10 @@ function StockItemPanel({
                   </button>
                 )}
                 {onIssue && (
-                  <button className="ops-primary" onClick={() => onIssue(item)}>
+                  <button
+                    className="workspace-primary"
+                    onClick={() => onIssue(item)}
+                  >
                     Issue this item
                   </button>
                 )}

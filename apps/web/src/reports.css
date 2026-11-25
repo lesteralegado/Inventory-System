@@ -58,16 +58,18 @@
   }
 }
 
-@media screen and (max-width: 639px) {
-  .report-table tr {
-    padding-block: 0.4rem;
-  }
-  .report-table td[data-column] {
-    border: 0;
-    text-align: start;
-  }
-  .report-table td[data-column]::before {
-    color: var(--muted);
-    font-size: 0.8125rem;
+@media screen {
+  @container (max-width: 37rem) {
+    .report-table tr {
+      padding-block: 0.4rem;
+    }
+    .report-table td[data-column] {
+      border: 0;
+      text-align: start;
+    }
+    .report-table td[data-column]::before {
+      color: var(--muted);
+      font-size: 0.8125rem;
+    }
   }
 }

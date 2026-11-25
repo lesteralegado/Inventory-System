@@ -274,7 +274,7 @@ export default function IssueStock({
                 }}
               />
             </label>
-            <button disabled={busy} className="ops-primary">
+            <button disabled={busy} className="workspace-primary">
               Find item
             </button>
             <ScanButton
@@ -434,7 +434,7 @@ export default function IssueStock({
                   </p>
                 ))}
               <button
-                className="ops-primary"
+                className="workspace-primary"
                 disabled={expired && !canOverrideExpiry}
               >
                 Review issue
@@ -460,24 +460,38 @@ export default function IssueStock({
             <p>Expired batch override: {review.line.expired_override_reason}</p>
           )}
           <div className="ops-table mobile-card-table">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">Batch</th>
-                  <th scope="col">Expiry</th>
-                  <th scope="col">Available</th>
-                  <th scope="col">Quantity to issue</th>
+            <table role="table">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col">
+                    Batch
+                  </th>
+                  <th role="columnheader" scope="col">
+                    Expiry
+                  </th>
+                  <th role="columnheader" scope="col">
+                    Available
+                  </th>
+                  <th role="columnheader" scope="col">
+                    Quantity to issue
+                  </th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {review.allocations.map((batch) => (
-                  <tr key={batch.batch_id}>
-                    <td data-column="Batch">{batch.batch_number}</td>
-                    <td data-column="Expiry">
+                  <tr role="row" key={batch.batch_id}>
+                    <td role="cell" data-column="Batch">
+                      {batch.batch_number}
+                    </td>
+                    <td role="cell" data-column="Expiry">
                       {batch.expiry_date ?? "No expiry"}
                     </td>
-                    <td data-column="Available">{batch.available}</td>
-                    <td data-column="Quantity to issue">{batch.take}</td>
+                    <td role="cell" data-column="Available">
+                      {batch.available}
+                    </td>
+                    <td role="cell" data-column="Quantity to issue">
+                      {batch.take}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -487,7 +501,11 @@ export default function IssueStock({
             <button disabled={busy} onClick={() => setReview(undefined)}>
               Back to issue
             </button>
-            <button disabled={busy} className="ops-primary" onClick={confirm}>
+            <button
+              disabled={busy}
+              className="workspace-primary"
+              onClick={confirm}
+            >
               {busy ? "Saving issue…" : "Confirm issue"}
             </button>
           </div>

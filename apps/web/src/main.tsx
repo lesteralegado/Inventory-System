@@ -110,6 +110,8 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
     setIssueItem(undefined);
     setItemId(undefined);
     setView(next);
+    content.current?.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
   }
   function openItem(id: string) {
     itemTrigger.current =
@@ -121,11 +123,14 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
   function closeItem() {
     setItemId(undefined);
     requestAnimationFrame(() => {
-      if (itemTrigger.current?.isConnected) itemTrigger.current.focus();
-      else
+      const trigger = itemTrigger.current;
+      if (trigger?.isConnected && trigger.getClientRects().length) {
+        trigger.focus();
+      } else {
         document
-          .querySelector<HTMLElement>(".inventory-nav [aria-current]")
+          .querySelector<HTMLElement>(".global-item-search input")
           ?.focus();
+      }
     });
   }
   function showReceipt(id: string | null) {
@@ -296,10 +301,7 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
                 <WorkspaceNavigation
                   user={user}
                   view={view}
-                  onNavigate={(next) => {
-                    navigate(next);
-                    content.current?.focus();
-                  }}
+                  onNavigate={navigate}
                 />
                 <div
                   className="inventory-content"
@@ -422,8 +424,8 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
                               : undefined
                           }
                           openAlerts={(type) => {
+                            navigate("alerts");
                             setAlertType(type);
-                            setView("alerts");
                           }}
                         />
                       )}

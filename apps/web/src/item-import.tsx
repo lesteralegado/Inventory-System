@@ -162,7 +162,7 @@ function CsvImport({ opening }: { opening: boolean }) {
             ? "Selected: " + file.name
             : "Choose or drop a CSV file here. Maximum 5 MB."}
         </p>
-        <button className="ops-primary" disabled={!file || Boolean(busy)}>
+        <button className="workspace-primary" disabled={!file || Boolean(busy)}>
           {busy === "preview" ? "Checking CSV…" : "Preview CSV"}
         </button>
       </form>
@@ -196,21 +196,33 @@ function CsvImport({ opening }: { opening: boolean }) {
           </p>
           {invalid > 0 && (
             <div className="ops-table mobile-card-table">
-              <table>
+              <table role="table">
                 <caption>Rows that need correction</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Row</th>
-                    <th scope="col">Field</th>
-                    <th scope="col">Error</th>
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">
+                      Row
+                    </th>
+                    <th role="columnheader" scope="col">
+                      Field
+                    </th>
+                    <th role="columnheader" scope="col">
+                      Error
+                    </th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {preview.errors.map(({ row, field, message }, index) => (
-                    <tr key={index} className="item-import-error">
-                      <td data-column="Row">{row}</td>
-                      <td data-column="Field">{field}</td>
-                      <td data-column="Error">{message}</td>
+                    <tr role="row" key={index} className="item-import-error">
+                      <td role="cell" data-column="Row">
+                        {row}
+                      </td>
+                      <td role="cell" data-column="Field">
+                        {field}
+                      </td>
+                      <td role="cell" data-column="Error">
+                        {message}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -219,24 +231,38 @@ function CsvImport({ opening }: { opening: boolean }) {
           )}
           {count > 0 && (
             <div className="ops-table mobile-card-table">
-              <table>
+              <table role="table">
                 <caption>Valid rows</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Row</th>
-                    <th scope="col">SKU</th>
-                    <th scope="col">Item</th>
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">
+                      Row
+                    </th>
+                    <th role="columnheader" scope="col">
+                      SKU
+                    </th>
+                    <th role="columnheader" scope="col">
+                      Item
+                    </th>
                     {opening && (
                       <>
-                        <th scope="col">Batch</th>
-                        <th scope="col">Expiry</th>
-                        <th scope="col">Quantity</th>
-                        <th scope="col">Unit cost (centavos)</th>
+                        <th role="columnheader" scope="col">
+                          Batch
+                        </th>
+                        <th role="columnheader" scope="col">
+                          Expiry
+                        </th>
+                        <th role="columnheader" scope="col">
+                          Quantity
+                        </th>
+                        <th role="columnheader" scope="col">
+                          Unit cost (centavos)
+                        </th>
                       </>
                     )}
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {preview.valid_rows.map(
                     ({
                       row,
@@ -247,18 +273,28 @@ function CsvImport({ opening }: { opening: boolean }) {
                       quantity,
                       unit_cost_centavos,
                     }) => (
-                      <tr key={row} className="item-import-valid">
-                        <td data-column="Row">{row}</td>
-                        <td data-column="SKU">{sku}</td>
-                        <td data-column="Item">{name}</td>
+                      <tr role="row" key={row} className="item-import-valid">
+                        <td role="cell" data-column="Row">
+                          {row}
+                        </td>
+                        <td role="cell" data-column="SKU">
+                          {sku}
+                        </td>
+                        <td role="cell" data-column="Item">
+                          {name}
+                        </td>
                         {opening && (
                           <>
-                            <td data-column="Batch">{batch_number}</td>
-                            <td data-column="Expiry">
+                            <td role="cell" data-column="Batch">
+                              {batch_number}
+                            </td>
+                            <td role="cell" data-column="Expiry">
                               {expiry_date ?? "No expiry"}
                             </td>
-                            <td data-column="Quantity">{quantity}</td>
-                            <td data-column="Unit cost (centavos)">
+                            <td role="cell" data-column="Quantity">
+                              {quantity}
+                            </td>
+                            <td role="cell" data-column="Unit cost (centavos)">
                               {unit_cost_centavos}
                             </td>
                           </>
@@ -284,7 +320,7 @@ function CsvImport({ opening }: { opening: boolean }) {
             </label>
           )}
           <button
-            className="ops-primary"
+            className="workspace-primary"
             onClick={() => void commit()}
             disabled={
               Boolean(busy) || !count || (invalid > 0 && !excludeInvalid)
