@@ -105,6 +105,26 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
       "HttpOnly",
     );
     const token = cookieValue(cookies, "csrf");
+    const logoutPath = "/api/v1/auth/logout";
+    const malformed = "{";
+    await request(app)
+      .post(logoutPath)
+      .type("json")
+      .send(malformed)
+      .expect(401);
+    await agent.post(logoutPath).type("json").send(malformed).expect(403);
+    await agent
+      .post(logoutPath)
+      .set("X-CSRF-Token", "invalid")
+      .type("json")
+      .send(malformed)
+      .expect(403);
+    await agent
+      .post(logoutPath)
+      .set("X-CSRF-Token", token)
+      .type("json")
+      .send(malformed)
+      .expect(400);
     expect((await agent.get("/api/v1/auth/me")).body).toMatchObject({
       role: "VIEWER",
       permissions: ["view", "export"],

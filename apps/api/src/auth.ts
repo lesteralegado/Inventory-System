@@ -81,7 +81,7 @@ export function createAuth(database: Pool, secret: string, secure: boolean) {
     res.set("Cache-Control", "no-store");
     next();
   });
-  router.use(express.json({ limit: "128kb" }));
+  const parseJson = express.json({ limit: "128kb" });
   router.use(
     session({
       name: "sid",
@@ -100,6 +100,7 @@ export function createAuth(database: Pool, secret: string, secure: boolean) {
 
   router.post(
     "/auth/login",
+    parseJson,
     rateLimit({
       windowMs: 60_000,
       limit: 10,
@@ -223,6 +224,7 @@ export function createAuth(database: Pool, secret: string, secure: boolean) {
       },
     }),
   );
+  router.use(parseJson);
   router.get("/auth/me", (req, res) => {
     if (!validateSessionRequest(req, res)) return;
     res.json({
