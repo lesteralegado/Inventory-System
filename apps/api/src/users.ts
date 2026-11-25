@@ -1,6 +1,7 @@
-import { hash, verify } from "@node-rs/argon2";
+import { verify } from "@node-rs/argon2";
 import type { Pool } from "pg";
 import type { Role } from "@clinic-inventory/shared";
+import { hashPassword } from "./password-policy.js";
 
 export interface User {
   id: string;
@@ -24,7 +25,7 @@ export const publicFields =
   "id, email, full_name, role, must_change_password, is_active, credential_version, privacy_acknowledged_at";
 
 export function createUsers(database: Pool) {
-  const dummyHash = hash("unused credential for timing equalization");
+  const dummyHash = hashPassword("unused credential for timing equalization");
   return {
     async get(id: string): Promise<User | undefined> {
       const result = await database.query<User>(

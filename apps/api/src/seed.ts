@@ -1,7 +1,6 @@
-import { hash } from "@node-rs/argon2";
 import pg from "pg";
 import { z } from "zod";
-import { newPassword } from "./password-policy.js";
+import { hashPassword, newPassword } from "./password-policy.js";
 
 const { DATABASE_URL, BOOTSTRAP_ADMIN_EMAIL, BOOTSTRAP_ADMIN_PASSWORD } =
   process.env;
@@ -26,7 +25,7 @@ try {
     [
       "Clinic administrator",
       BOOTSTRAP_ADMIN_EMAIL.trim(),
-      await hash(bootstrapPassword.data),
+      await hashPassword(bootstrapPassword.data),
     ],
   );
 } finally {

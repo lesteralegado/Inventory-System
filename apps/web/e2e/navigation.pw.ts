@@ -325,6 +325,13 @@ test("staff review a delivery before saving and can reopen the receipt", async (
   await expect(
     page.getByRole("button", { name: "Print receipt" }),
   ).toBeHidden();
+  await expect(page.getByRole("cell", { name: "Gloves" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "G-1" })).toBeVisible();
+  const pdf = await page.pdf({
+    path: info.outputPath("receipt.pdf"),
+    format: "A4",
+  });
+  expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
 });
 
 test("a manager creates an item and finds it through the catalog", async ({

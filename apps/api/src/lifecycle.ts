@@ -1,7 +1,8 @@
-import { hash, verify } from "@node-rs/argon2";
+import { verify } from "@node-rs/argon2";
 import type { Pool, PoolClient } from "pg";
 import type { Role } from "@clinic-inventory/shared";
 import { publicFields, type User } from "./users.js";
+import { hashPassword } from "./password-policy.js";
 
 export function createLifecycle(database: Pool) {
   async function transaction<T>(work: (connection: PoolClient) => Promise<T>) {
@@ -69,7 +70,7 @@ export function createLifecycle(database: Pool) {
         temporary_password: string;
       },
     ) {
-      const passwordHash = await hash(input.temporary_password);
+      const passwordHash = await hashPassword(input.temporary_password);
       return transaction(async (connection) => {
         const { rows } = await connection.query<User>(
           `INSERT INTO users (full_name,email,role,password_hash,must_change_password) VALUES ($1,$2,$3,$4,true) RETURNING ${publicFields}`,
@@ -107,7 +108,7 @@ export function createLifecycle(database: Pool) {
       });
     },
     async password(actor: string, id: string, next: string, current?: string) {
-      const replacement = await hash(next);
+      const replacement = await hashPassword(next);
       return change(actor, id, async (connection, before) => {
         if (current === undefined && actor === before.id) return false;
         if (

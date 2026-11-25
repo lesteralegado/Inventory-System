@@ -1,10 +1,10 @@
 import { hash } from "@node-rs/argon2";
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import pg from "pg";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
+import { initializeTestSchema } from "./postgres-fixtures.js";
 
 function cookieValue(cookies: readonly string[], name: string) {
   const prefix = name + "=";
@@ -43,37 +43,13 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
   const password = "fixture-password-only";
 
   beforeAll(async () => {
-    await admin.query(`CREATE SCHEMA "${schema}"`);
-    await database.query(
-      await readFile(
-        new URL("../drizzle/0000_user_lifecycle.sql", import.meta.url),
-        "utf8",
-      ),
-    );
-    await database.query(
-      await readFile(
-        new URL("../drizzle/0001_item_catalog.sql", import.meta.url),
-        "utf8",
-      ),
-    );
-    await database.query(
-      await readFile(
-        new URL("../drizzle/0002_receiving.sql", import.meta.url),
-        "utf8",
-      ),
-    );
-    await database.query(
-      await readFile(
-        new URL("../drizzle/0003_operational_stock.sql", import.meta.url),
-        "utf8",
-      ),
-    );
-    await database.query(
-      await readFile(
-        new URL("../drizzle/0006_login_history.sql", import.meta.url),
-        "utf8",
-      ),
-    );
+    await initializeTestSchema(database, schema, [
+      "0000_user_lifecycle",
+      "0001_item_catalog",
+      "0002_receiving",
+      "0003_operational_stock",
+      "0006_login_history",
+    ]);
     await database.query(
       "INSERT INTO settings (id, clinic_name, dpo_name, dpo_email) VALUES (1, 'Test clinic', 'Clinic DPO', 'dpo@example.test')",
     );
@@ -757,21 +733,37 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
     expect(
       (await resetPassword(adminLogin.body.id.toUpperCase(), password)).status,
     ).toBe(403);
-    const created = await administrator
-      .post("/api/v1/users")
-      .set("X-CSRF-Token", adminCsrf)
-      .send({
+    const createEmployee = (temporary_password: string) =>
+      administrator.post("/api/v1/users").set("X-CSRF-Token", adminCsrf).send({
         full_name: "New employee",
         email: "employee@example.test",
         role: "STAFF",
-        temporary_password: password,
+        temporary_password,
       });
+    const commonPassword = "112233445566";
+    await createEmployee("  password  ").expect(400);
+    const rejected = await createEmployee(commonPassword).expect(400);
+    expect(rejected.body.error.details).toContainEqual({
+      path: "temporary_password",
+      message: "Choose a less common password",
+    });
+    const created = await createEmployee(password);
     expect(created.status).toBe(201);
     expect(created.body).toMatchObject({
       must_change_password: true,
       is_active: true,
     });
     expect(created.body).not.toHaveProperty("credential_version");
+    const expectStoredPasswordPolicy = async () => {
+      const { rows } = await database.query<{ policy: string }>(
+        `SELECT concat_ws('$', split_part(password_hash, '$', 2),
+                  split_part(password_hash, '$', 3), split_part(password_hash, '$', 4)) AS policy
+         FROM users WHERE id=$1`,
+        [created.body.id],
+      );
+      expect(rows).toEqual([{ policy: "argon2id$v=19$m=19456,t=2,p=1" }]);
+    };
+    await expectStoredPasswordPolicy();
     expect((await administrator.get("/api/v1/users")).body).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ id: created.body.id }),
@@ -793,11 +785,12 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
       403,
     );
     const replacement = "a-new-fixture-password";
-    const changePassword = (current: string) =>
+    const changePassword = (current: string, newPassword = replacement) =>
       employee
         .post("/api/v1/auth/change-password")
         .set("X-CSRF-Token", csrf(temporary))
-        .send({ current_password: current, new_password: replacement });
+        .send({ current_password: current, new_password: newPassword });
+    await changePassword(password, commonPassword).expect(400);
     const incorrect = await changePassword("wrong");
     expect(incorrect.status).toBe(403);
     expect(incorrect.body.error.message).toBe("Current password is incorrect.");
@@ -811,6 +804,7 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
       message: "Choose a password different from your current password.",
     });
     expect((await changePassword(password)).status).toBe(204);
+    await expectStoredPasswordPolicy();
     expect((await employee.get("/api/v1/auth/me")).status).toBe(401);
     const active = await login(employee, "employee@example.test", replacement);
     expect(active.status).toBe(200);
@@ -826,6 +820,16 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
       expect.any(String),
     );
     expect((await acknowledge()).status).toBe(200);
+    await employeePatch(csrf(active), {
+      id: adminLogin.body.id,
+      full_name: "Other account name",
+    }).expect(400);
+    await administrator
+      .get("/api/v1/auth/me")
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body.full_name).toBe("Clinic admin");
+      });
     expect(
       (await employeePatch(csrf(active), { email: "VIEWER@example.test" }))
         .status,
@@ -837,11 +841,11 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
     expect(profile.status).toBe(200);
     expect(profile.body.email).toBe("updated@example.test");
 
-    expect((await resetPassword(created.body.id, "password1234")).status).toBe(
-      400,
-    );
+    await resetPassword(created.body.id, "password1234").expect(400);
+    await resetPassword(created.body.id, commonPassword).expect(400);
     const reset = await resetPassword(created.body.id, password);
     expect(reset.status).toBe(200);
+    await expectStoredPasswordPolicy();
     expect((await employee.get("/api/v1/auth/me")).status).toBe(401);
     expect(
       (await login(employee, "updated@example.test", replacement)).status,
