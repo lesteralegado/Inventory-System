@@ -1,4 +1,5 @@
 import { auditExport } from "./csv-export.js";
+import { auditAccess } from "./access-audit.js";
 import { Router, type Response } from "express";
 import type { Pool } from "pg";
 import { z } from "zod";
@@ -53,14 +54,22 @@ export function createTransactionRoutes(database: Pool) {
   });
   router.get("/transactions/:id", async (req, res) => {
     parse(emptyQuery, req.query);
-    const row = await transactions.detail(parse(z.uuid(), req.params.id));
+    const id = parse(z.uuid(), req.params.id);
+    const row = await transactions.detail(id);
     if (!row)
       throw new MovementError(404, "NOT_FOUND", "Transaction not found");
+    if (req.method === "GET")
+      await auditAccess(
+        database,
+        "transactions",
+        id,
+        res.locals.user.id,
+        req.ip,
+      );
     res.json(row);
   });
   router.post("/transactions/:id/reverse", async (req, res) => {
     requirePermission(res, "adjust");
-    parse(emptyQuery, req.query);
     const id = parse(z.uuid(), req.params.id);
     const { reason } = parse(reverseBody, req.body);
     res

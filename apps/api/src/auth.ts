@@ -56,7 +56,6 @@ function validateEmpty(input: unknown, res: Response, message: string) {
 }
 
 function validateSessionRequest(req: Request, res: Response) {
-  if (!validateEmpty(req.query, res, "Check the query fields")) return false;
   if (
     req.get("Content-Length") !== "0" &&
     req.is("application/json") === false
@@ -100,7 +99,6 @@ export function createAuth(database: Pool, secret: string, secure: boolean) {
 
   router.post(
     "/auth/login",
-    parseJson,
     rateLimit({
       windowMs: 60_000,
       limit: 10,
@@ -108,7 +106,9 @@ export function createAuth(database: Pool, secret: string, secure: boolean) {
         error: { code: "RATE_LIMITED", message: "Too many login attempts" },
       },
     }),
+    parseJson,
     async (req, res) => {
+      if (!validateEmpty(req.query, res, "Check the query fields")) return;
       const input = login.safeParse(req.body);
       if (!input.success) {
         res.status(400).json({
@@ -224,8 +224,16 @@ export function createAuth(database: Pool, secret: string, secure: boolean) {
       },
     }),
   );
+  router.use((req, res, next) => {
+    if (
+      ["GET", "HEAD", "OPTIONS"].includes(req.method) ||
+      validateEmpty(req.query, res, "Check the query fields")
+    )
+      next();
+  });
   router.use(parseJson);
   router.get("/auth/me", (req, res) => {
+    if (!validateEmpty(req.query, res, "Check the query fields")) return;
     if (!validateSessionRequest(req, res)) return;
     res.json({
       ...userResponse(res.locals.user),

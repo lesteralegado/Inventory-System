@@ -6,11 +6,11 @@
 
 **Status:** claimed
 
-- [ ] Automated enumeration proves every endpoint except login and health requires authentication and the documented role.
+- [x] Automated enumeration proves every endpoint except login and health requires authentication and the documented role.
 - [ ] Secure headers, CSP, parameterized database access, strict validation, upload constraints, and request IDs match the security specification.
-- [ ] Tests prove ledger/audit append-only protection and ensure passwords, tokens, sessions, and TOTP secrets never enter logs or responses.
+- [x] Tests prove ledger/audit append-only protection and ensure passwords, tokens, sessions, and TOTP secrets never enter logs or responses.
 - [ ] Dependency audit and the documented automated security scan have no unresolved high or critical findings.
-- [ ] Access, authentication, approval, stock, export, and administrative events provide sufficient investigation history.
+- [x] Access, authentication, approval, stock, export, and administrative events provide sufficient investigation history.
 - [ ] AC-SEC-01 through AC-SEC-03 and the complete security checklist pass.
 
 ## Implementation progress
@@ -30,3 +30,11 @@
 - Dashboard, settings, receipt detail, and batch detail reject unsupported query fields. PostgreSQL-backed HTTP tests verify that valid requests still succeed and invalid requests return the documented validation error.
 - Current-user reads and sign-out reject unsupported query fields. Both routes reject unexpected JSON fields and non-JSON bodies before the route action. Protected endpoints check the session and CSRF before parsing JSON. HTTP regression coverage verifies 401 without a session, 403 with missing or incorrect CSRF, and 400 for malformed JSON after both checks pass. HTTP coverage confirms an invalid request preserves the session and normal sign-out revokes it.
 - Settings updates reject unsupported query fields before writing and return field-specific validation errors. PostgreSQL-backed HTTP coverage confirms rejected updates leave settings intact and oversized JSON returns the documented 413 error envelope.
+- Protected writes now reject unsupported query fields after session and CSRF checks. Sign-in rejects unsupported query fields before checking credentials. Item detail, the privacy notice, the user directory, and CSV templates also reject unsupported query fields.
+- Successful staff directory, transaction detail, and report reads write append-only access records. The entries contain the actor and resource, source address, and timestamp. They omit response bodies and search filters. CSV downloads keep the existing export records. PostgreSQL-backed tests verify access and export records and enumerate restricted routes for manager, staff, and viewer roles.
+
+## Release verification
+
+- On 2026-11-25, the local production build, lint, type checking, 28 API tests with PostgreSQL, and 12 Chromium workflow tests passed. The production dependency audit reported no known vulnerabilities.
+- The passive release check passed locally against the built app in secure transport mode with a disposable PostgreSQL database. It makes seven ordinary GET requests and checks security headers, cache controls, request IDs, and public or protected response contracts.
+- After deploying this branch's release candidate to Render staging, run `node scripts/check-release-security.mjs https://your-render-service.onrender.com/` from the repository root. Record the deployed commit, result, and date here before resolving Ticket 15. The local run verifies application responses. The staged run also verifies HTTPS and the headers delivered through Render.

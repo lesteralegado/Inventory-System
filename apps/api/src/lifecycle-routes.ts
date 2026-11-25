@@ -1,6 +1,7 @@
 import { Router, type Response } from "express";
 import type { Pool } from "pg";
 import { z } from "zod";
+import { auditAccess } from "./access-audit.js";
 import { createLifecycle } from "./lifecycle.js";
 import { newPassword } from "./password-policy.js";
 import type { User } from "./users.js";
@@ -93,7 +94,8 @@ export function createLifecycleRoutes(database: Pool) {
     if (!user.must_change_password) return next();
     fail(res, 403, "FORBIDDEN", "Change your temporary password to continue");
   });
-  router.get("/auth/privacy-notice", async (_req, res) => {
+  router.get("/auth/privacy-notice", async (req, res) => {
+    if (!input(z.strictObject({}), req.query, res)) return;
     const notice = await users.notice();
     if (!notice)
       return fail(res, 503, "INTERNAL_ERROR", "Privacy notice is unavailable");
@@ -121,9 +123,19 @@ export function createLifecycleRoutes(database: Pool) {
   router.param("id", (_req, res, next, value) => {
     if (input(z.uuid(), value, res)) next();
   });
-  router.get("/users", async (_req, res) =>
-    res.json((await users.list()).map(userResponse)),
-  );
+  router.get("/users", async (req, res) => {
+    if (!input(z.strictObject({}), req.query, res)) return;
+    const entries = (await users.list()).map(userResponse);
+    if (req.method === "GET")
+      await auditAccess(
+        database,
+        "users",
+        "directory",
+        res.locals.user.id,
+        req.ip,
+      );
+    res.json(entries);
+  });
   router.post("/users", async (req, res) => {
     const body = input(create, req.body, res);
     if (body)

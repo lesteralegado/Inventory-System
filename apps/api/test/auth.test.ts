@@ -414,6 +414,116 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
       ).status,
     ).toBe(200);
     expect((await agent.get("/api/v1/users")).status).toBe(403);
+    const denied = await database.query(
+      "SELECT id FROM audit_log WHERE entity='users' AND entity_id='directory' AND action='ACCESS'",
+    );
+    expect(denied.rowCount).toBe(0);
+  });
+
+  it("rejects unexpected login query fields before checking credentials", async () => {
+    const loginApp = createApp({
+      checkDatabase: async () => true,
+      auth: {
+        database: applicationDatabase,
+        secret: randomUUID(),
+        secure: false,
+      },
+    });
+    const response = await request(loginApp)
+      .post("/api/v1/auth/login?unexpected=1")
+      .send({ email: "viewer@example.test", password })
+      .expect(400);
+    expect(response.body.error.details).toEqual([
+      { path: "unexpected", message: "Unexpected field" },
+    ]);
+    expect(response.headers["set-cookie"]).toBeUndefined();
+  });
+
+  it("enforces each restricted route group for the disallowed roles", async () => {
+    const roleApp = createApp({
+      checkDatabase: async () => true,
+      auth: {
+        database: applicationDatabase,
+        secret: randomUUID(),
+        secure: false,
+      },
+    });
+    const id = randomUUID();
+    const catalog = ["categories", "storage-locations", "suppliers", "items"];
+    const imports = ["import/items", "import/opening-stock"];
+    const reports = ["valuation", "usage", "expiry", "adjustments"];
+    const adminOnly = [
+      ["get", "users"],
+      ["post", "users"],
+      ["patch", `users/${id}`],
+      ["post", `users/${id}/reset-password`],
+      ["patch", "settings"],
+    ] as const;
+    const managerOnly = [
+      ["get", "items/identity"],
+      ["post", `items/${id}/deactivate`],
+      ["delete", `categories/${id}`],
+      ["post", "adjustments"],
+      ["post", "disposals"],
+      ["get", "approvals"],
+      ["post", `approvals/${id}/approve`],
+      ["post", `approvals/${id}/reject`],
+      ["post", `transactions/${id}/reverse`],
+      ...catalog.flatMap((name) => [
+        ["post", name] as const,
+        ["patch", `${name}/${id}`] as const,
+      ]),
+      ...imports.flatMap((path) => [
+        ["get", path + "/template"] as const,
+        ["post", path + "/preview"] as const,
+        ["post", path + "/" + id + "/commit"] as const,
+      ]),
+    ] as const;
+    const deniedByRole = {
+      MANAGER: adminOnly,
+      STAFF: [
+        ...adminOnly,
+        ...managerOnly,
+        ["get", "reports/adjustments"],
+        ...reports.flatMap((name) => [
+          ["get", "export/reports/" + name + ".csv"] as const,
+          ["get", "reports/" + name + "?format=csv"] as const,
+        ]),
+        ...["transactions", "items", "stock"].map(
+          (name) => ["get", "export/" + name + ".csv"] as const,
+        ),
+      ],
+      VIEWER: [
+        ...adminOnly,
+        ...managerOnly,
+        ["post", "receipts"],
+        ["post", "issues"],
+      ],
+    } as const;
+    const passwordHash = await hash(password);
+    for (const role of ["MANAGER", "STAFF", "VIEWER"] as const) {
+      const email = `permission-${role.toLowerCase()}@example.test`;
+      await database.query(
+        "INSERT INTO users (full_name,email,password_hash,role) VALUES ($1,$2,$3,$4)",
+        ["Permission fixture", email, passwordHash, role],
+      );
+      const agent = request.agent(roleApp);
+      const login = await agent
+        .post("/api/v1/auth/login")
+        .send({ email, password })
+        .expect(200);
+      const csrf = cookieValue(
+        login.headers["set-cookie"] as unknown as string[],
+        "csrf",
+      );
+      for (const [method, path] of deniedByRole[role]) {
+        const response = await agent[method]("/api/v1/" + path).set(
+          "X-CSRF-Token",
+          csrf,
+        );
+        expect(response.status, `${role} ${method} /${path}`).toBe(403);
+      }
+    }
   });
 
   it("manages catalog references, preserves item identities, and hides inactive items from lookup", async () => {
@@ -840,11 +950,12 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
       }),
     );
     const dashboard = (await agent.get("/api/v1/dashboard").expect(200)).body;
+    const transactionId = dashboard.transactions[0].id;
     for (const path of [
       "/dashboard",
       "/settings",
       "/transactions/options",
-      `/transactions/${dashboard.transactions[0].id}`,
+      `/transactions/${transactionId}`,
       "/reports/categories",
     ]) {
       await agent.get("/api/v1" + path).expect(200);
@@ -852,6 +963,30 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
       expect(response.status, path).toBe(400);
       expect(response.body.error.code).toBe("VALIDATION_ERROR");
     }
+    await agent.get("/api/v1/users").expect(200);
+    await agent.get("/api/v1/reports/expiry?within_days=60").expect(200);
+    await agent.get("/api/v1/export/stock.csv").expect(200);
+    await agent.head(`/api/v1/transactions/${transactionId}`).expect(200);
+    const accessAndExport = await database.query(
+      `SELECT entity, entity_id, action, before_data, after_data
+       FROM audit_log WHERE performed_by=$1 AND action IN ('ACCESS', 'EXPORT')
+       ORDER BY id`,
+      [login.body.id],
+    );
+    expect(accessAndExport.rows).toEqual(
+      [
+        ["transactions", transactionId, "ACCESS"],
+        ["users", "directory", "ACCESS"],
+        ["reports", "expiry", "ACCESS"],
+        ["exports", "stock", "EXPORT"],
+      ].map(([entity, entity_id, action]) => ({
+        entity,
+        entity_id,
+        action,
+        before_data: null,
+        after_data: null,
+      })),
+    );
     for (const type of ["LOW", "OUT", "NEAR_EXPIRY", "EXPIRED_WITH_STOCK"]) {
       const alerts = (
         await agent.get(`/api/v1/alerts?type=${type}`).expect(200)

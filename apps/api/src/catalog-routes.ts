@@ -235,6 +235,7 @@ export function createCatalogRoutes(database: Pool) {
       });
   });
   router.get("/items/:id", async (req, res) => {
+    if (!validate(empty, req.query, res)) return;
     const result = await catalog.detail(req.params.id);
     if (result) res.json(result);
     else problem(res, 404, "NOT_FOUND", "Item not found");

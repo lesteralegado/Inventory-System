@@ -86,7 +86,9 @@ export function createCsvImportRoutes<T>({
     if (res.locals.permissions.includes("import")) return next();
     fail(res, 403, "Import requires an administrator or manager");
   });
-  router.get(path + "/template", (_req, res) => {
+  router.get(path + "/template", (req, res) => {
+    if (!z.strictObject({}).safeParse(req.query).success)
+      return fail(res, 400, "Check the query fields");
     res
       .type("text/csv")
       .attachment(filename)

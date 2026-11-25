@@ -105,6 +105,16 @@
 - Option chosen (temporary): Keep operational event logs on the general schedule and retain credential verification outcomes in the restricted PostgreSQL login history table. Before pilot use, the database owner must schedule deletion of login history older than two years. The application role only inserts records.
 - Owner to confirm: Project maintainer.
 
+## 2026-11-25: Access events for investigation
+
+- Spec reference: Security and Compliance section 4, breach response.
+- Question: Which ordinary reads should have a durable access record?
+- Option chosen (temporary): Record successful reads of the staff directory,
+  individual transaction details, and report data. Keep the actor, resource,
+  time, and source address, with no response body or filters. Keep CSV downloads
+  under the existing export event.
+- Owner to confirm: Project maintainer.
+
 Agents log unresolved ambiguities here. Format:
 
 ## YYYY-MM-DD: short title
