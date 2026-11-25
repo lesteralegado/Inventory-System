@@ -37,4 +37,5 @@
 
 - On 2026-11-25, the local production build, lint, type checking, 28 API tests with PostgreSQL, and 12 Chromium workflow tests passed. The production dependency audit reported no known vulnerabilities.
 - The passive release check passed locally against the built app in secure transport mode with a disposable PostgreSQL database. It makes seven ordinary GET requests and checks security headers, cache controls, request IDs, and public or protected response contracts.
+- On 2026-11-25, the current Render deployment returned HTTP 200 with a healthy database and passed all seven passive checks. The Ticket 15 branch had yet to be pushed to GitHub at the time of that check. Repeat the check after deploying the Ticket 15 candidate.
 - After deploying this branch's release candidate to Render staging, run `node scripts/check-release-security.mjs https://your-render-service.onrender.com/` from the repository root. Record the deployed commit, result, and date here before resolving Ticket 15. The local run verifies application responses. The staged run also verifies HTTPS and the headers delivered through Render.
