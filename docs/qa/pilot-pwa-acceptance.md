@@ -1,6 +1,6 @@
 # Pilot PWA and accessibility acceptance
 
-**Date:** 2026-11-25 (Asia/Manila). Browser checks used Playwright Chromium against the local app with synthetic API responses. The offline suite used a Vite production build and its real service worker.
+**Date:** 2026-11-25 (Asia/Manila). Browser checks used Playwright Chromium on Windows with Node 24.18.0 and synthetic API responses. The offline suite used a Vite production build and its real service worker.
 
 ## AC-PWA-01 installation
 
@@ -20,7 +20,7 @@
 
 ## AC-PWA-03 responsive layout and accessibility
 
-The authenticated admin fixture covered Dashboard, Stock, Receive, Issue, Alerts, Transactions, Reports, Catalog, Approvals, Import items, and Clinic settings at 360, 768, and 1440 CSS px. Each view fit the viewport without page-wide horizontal scrolling. Axe reported no violations for the WCAG 2.0, 2.1, and 2.2 A/AA tags used by the suite, including applicable automated name, contrast, and target-size checks. [Responsive and axe checks](../../apps/web/e2e/offline.pw.ts)
+The authenticated admin fixture covered Dashboard, Stock, Receive, Issue, Alerts, Transactions, Reports, Catalog, Approvals, Import items, and Clinic settings at 360, 768, and 1440 CSS px. Each view fit the viewport without page-wide horizontal scrolling. The eleven navigation buttons each met the 44 × 44 CSS px minimum at all three widths. Axe reported no violations for the WCAG 2.0, 2.1, and 2.2 A/AA tags used by the suite, including applicable automated name, contrast, and target-size checks. [Responsive and axe checks](../../apps/web/e2e/offline.pw.ts)
 
 At 360 px, keyboard input focused and activated the skip link, moved through the inventory search controls, and opened the camera scanner. Chromium's accessibility tree exposed the dialog title, Cancel button and camera permission alert. Escape dismissed the modal and returned focus to the scanner button. [Keyboard and accessibility tree check](../../apps/web/e2e/offline.pw.ts)
 
