@@ -136,6 +136,16 @@
   Keep the uptime alert delivery test in the pilot gate.
 - Owner to confirm: Project maintainer.
 
+## 2026-11-25: Android Chrome installation coverage
+
+- Spec reference: AC-PWA-01 and UI section 1.
+- Question: Which Android and Chrome versions should the pilot's physical
+  installation check cover?
+- Option chosen (temporary): Record the device, Android version, Chrome
+  version, and observed launcher name and icon for the tested device. Keep
+  minimum supported versions open.
+- Owner to confirm: Project maintainer.
+
 Agents log unresolved ambiguities here. Format:
 
 ## YYYY-MM-DD: short title

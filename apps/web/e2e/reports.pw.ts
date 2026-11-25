@@ -1,8 +1,8 @@
-﻿import { expect, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
-test("a manager filters valuation and exports the displayed report", async ({
+test("a manager filters, exports, and prints a valuation report", async ({
   page,
-}) => {
+}, info) => {
   await page.route("**/api/v1/**", async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname.endsWith("/auth/me"))
@@ -69,4 +69,36 @@ test("a manager filters valuation and exports the displayed report", async ({
     link.click(),
   ]);
   expect(download.suggestedFilename()).toBe("valuation.csv");
+
+  await expect(
+    page.getByRole("button", { name: "Print", exact: true }),
+  ).toBeVisible();
+  await page.emulateMedia({ media: "print" });
+  await expect(
+    page.getByRole("heading", { name: "Valuation results" }),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole("table", { name: "Results by item" })
+      .getByRole("cell", { name: "Cotton" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("table", { name: "Totals by category" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("navigation", { name: "Inventory" }),
+  ).toBeHidden();
+  await expect(
+    page.getByRole("navigation", { name: "Report types" }),
+  ).toBeHidden();
+  await expect(
+    page.getByRole("button", { name: "Print", exact: true }),
+  ).toBeHidden();
+  await expect(page.getByRole("button", { name: "Run report" })).toBeHidden();
+  await expect(link).toBeHidden();
+  const pdf = await page.pdf({
+    path: info.outputPath("valuation-report.pdf"),
+    format: "A4",
+  });
+  expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
 });

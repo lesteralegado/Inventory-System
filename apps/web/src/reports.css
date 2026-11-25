@@ -1,4 +1,4 @@
-﻿.report-tabs,
+.report-tabs,
 .report-actions {
   display: flex;
   flex-wrap: wrap;
@@ -42,7 +42,10 @@
 @media print {
   body:has(.reports-view)
     :is(.inventory-header, .inventory-nav, .inventory-skip),
-  .reports-view > :not(.report-results),
+  .inventory-app
+    .inventory-content
+    section.reports-view
+    > :not(.report-results),
   .report-results .report-actions {
     display: none;
   }
