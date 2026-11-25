@@ -21,7 +21,7 @@
 - Sign-in outcomes and sign-outs now log a request ID and, for successful actions, the user ID. Session store background errors omit raw error details. PostgreSQL-backed tests check that authentication responses and logs omit fixture credentials, CSRF tokens, session cookies, and TOTP secrets. CI checks test output before displaying it.
 - Remaining checks include the release security scan and the full role, validation, and audit-event review.
 - Migration 0006 adds restricted PostgreSQL login history. Credential verification and account lock changes write outcomes in the same transaction.
-- The maintainer confirmed the staging retention job is active. Its first successful run is still pending verification.
+- Supabase Cron run 1 for the staging login-history-retention job succeeded on 2026-11-25 at 03:00 Asia/Manila. The maintainer supplied the run detail showing DELETE 0 and a duration of 24 ms. The job completed and found no matching rows to delete.
 - Stock, batch stock, and alert endpoints reject unknown filters. Both CSV workflows require one multipart file field and reject extra parts. HTTP coverage checks staff stock access, template, preview and commit restrictions for staff and viewers, manager upload access, and CSV format and size limits.
 - Ticket 14 is resolved. Its maintainer-reported iOS and Android installation evidence was merged in PR #7.
 - Transaction options, transaction detail, and report categories reject unknown query fields. Authenticated HTTP tests verify that each accepts an ordinary request and returns a validation error for an unsupported query field.
