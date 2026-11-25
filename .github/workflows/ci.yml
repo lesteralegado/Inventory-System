@@ -44,3 +44,22 @@ jobs:
       - run: pnpm --filter @clinic-inventory/web exec playwright install --with-deps chromium
       - run: pnpm --filter @clinic-inventory/web exec playwright test
       - run: pnpm audit --prod --audit-level=high
+  release-image:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and publish the verified candidate
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_SHA}"
+          docker build --label "org.opencontainers.image.revision=${GITHUB_SHA}" -t "$image" .
+          test "$(docker run --rm --entrypoint id "$image" -u)" -ne 0
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$image"

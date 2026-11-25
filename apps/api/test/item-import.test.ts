@@ -767,6 +767,14 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
     };
     const history = await agent.get(endpoint).query(filter).expect(200);
     expect(history.body.meta.total).toBe(1);
+    const beyondLastPage = await agent
+      .get(endpoint)
+      .query({ ...filter, page: 2, page_size: 1 })
+      .expect(200);
+    expect(beyondLastPage.body).toEqual({
+      data: [],
+      meta: { page: 2, page_size: 1, total: 1 },
+    });
     const original = history.body.data[0];
     await agent
       .get(endpoint + "/options")

@@ -23,9 +23,10 @@ type Filters = {
   batch_id?: string;
   performed_by?: string;
 };
-const joins = `FROM transactions t JOIN items i ON i.id=t.item_id
+const detailJoins = `JOIN items i ON i.id=t.item_id
   JOIN batches b ON b.id=t.batch_id JOIN users u ON u.id=t.performed_by
   LEFT JOIN transactions reversal ON reversal.related_txn_id=t.id AND reversal.txn_type='REVERSAL'`;
+const joins = `FROM transactions t ${detailJoins}`;
 const fields = `t.*, i.name AS item_name, i.sku, b.batch_number, u.full_name AS performed_by_name,
   reversal.id AS reversal_id, t.unit_cost_centavos::text AS unit_cost_centavos_exact,
   t.unit_cost_centavos::float8 AS unit_cost_centavos`;
@@ -91,27 +92,25 @@ export function createTransactions(database: Pool) {
     async list(filters: Filters, page: number, pageSize: number) {
       const { args, where } = filterSql(filters);
       const { rows } = await database.query(
-        `SELECT ${fields},count(*) OVER()::int AS total ${joins} ${where} ${sort}
-         LIMIT $${args.length + 1} OFFSET $${args.length + 2}`,
+        `WITH selected AS MATERIALIZED (
+           SELECT t.* FROM transactions t ${where} ${sort}
+           LIMIT $${args.length + 1} OFFSET $${args.length + 2}
+         ), totals AS (
+           SELECT count(*)::int AS total FROM transactions t ${where}
+         )
+         SELECT page.*, totals.total FROM totals
+         LEFT JOIN LATERAL (SELECT ${fields} FROM selected t ${detailJoins}) page ON true
+         ORDER BY page.occurred_at DESC, page.id DESC`,
         [...args, pageSize, (page - 1) * pageSize],
       );
-      const total =
-        rows[0]?.total ??
-        (page > 1
-          ? (
-              await database.query(
-                `SELECT count(*)::int AS total FROM transactions t ${where}`,
-                args,
-              )
-            ).rows[0].total
-          : 0);
       return {
-        data: rows.map((row) => {
-          const record = { ...row };
-          delete record.total;
-          return record;
-        }),
-        meta: { page, page_size: pageSize, total },
+        data: rows
+          .filter((row) => row.id !== null)
+          .map(({ total, ...row }) => {
+            void total;
+            return row;
+          }),
+        meta: { page, page_size: pageSize, total: rows[0].total },
       };
     },
     async options() {
