@@ -16,6 +16,45 @@ test.beforeEach(async ({ page }) => {
   );
 });
 
+test("reloading with an active session never shows the sign-in form", async ({
+  page,
+}) => {
+  const account = {
+    full_name: "Stock clerk",
+    role: "STAFF",
+    permissions: ["view", "move"],
+    privacy_acknowledged_at: "2026-01-01",
+  };
+  await page.route("**/api/v1/auth/me", (route) =>
+    route.fulfill({ json: account }),
+  );
+  await page.goto("/");
+  const navigation = page.getByRole("navigation", { name: "Inventory" });
+  await expect(navigation).toBeVisible();
+
+  let finishCheck = () => {};
+  const pendingCheck = new Promise<void>((resolve) => {
+    finishCheck = resolve;
+  });
+  await page.route("**/api/v1/auth/me", async (route) => {
+    await pendingCheck;
+    await route.fulfill({ json: account });
+  });
+
+  try {
+    const checkingSession = page.waitForRequest("**/api/v1/auth/me");
+    await page.reload();
+    await checkingSession;
+    await expect(page.getByRole("heading", { name: "Sign in" })).toHaveCount(0);
+    await expect(
+      page.getByText("Checking session…", { exact: true }),
+    ).toBeVisible();
+  } finally {
+    finishCheck();
+  }
+  await expect(navigation).toBeVisible();
+});
+
 test("staff open stock alerts and open an exact item from global search on a phone", async ({
   page,
 }, info) => {
