@@ -98,6 +98,7 @@ export function createStockRoutes(database: Pool) {
       });
       return;
     }
+    if (!validate(emptyQuery, req.query, res)) return;
     const input = validate(settings, req.body, res);
     if (input)
       sendSettings(res, await stock.updateSettings(input, user.id, req.ip));

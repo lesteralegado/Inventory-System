@@ -871,6 +871,25 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
       .set("X-CSRF-Token", csrf)
       .send({ near_expiry_days: 30 })
       .expect(200);
+    const invalidQuery = await agent
+      .patch("/api/v1/settings?unknown=1")
+      .set("X-CSRF-Token", csrf)
+      .send({ near_expiry_days: 90 })
+      .expect(400);
+    expect(invalidQuery.body.error).toMatchObject({
+      code: "VALIDATION_ERROR",
+      details: [{ path: "unknown", message: "Unexpected field" }],
+    });
+    const oversized = await agent
+      .patch("/api/v1/settings")
+      .set("X-CSRF-Token", csrf)
+      .send({ clinic_name: "x".repeat(128 * 1024) })
+      .expect(413)
+      .expect("Content-Type", /json/);
+    expect(oversized.body.error).toEqual({
+      code: "VALIDATION_ERROR",
+      message: "Request body is too large",
+    });
     const updated = (
       await agent.get("/api/v1/alerts?type=NEAR_EXPIRY").expect(200)
     ).body;
