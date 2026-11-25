@@ -44,10 +44,14 @@ function validate<T>(schema: z.ZodType<T>, input: unknown, res: Response) {
     error: {
       code: "VALIDATION_ERROR",
       message: "Check the stock and settings fields",
-      details: result.error.issues.map((issue) => ({
-        path: issue.path.join("."),
-        message: issue.message,
-      })),
+      details: result.error.issues.flatMap((issue) =>
+        issue.code === "unrecognized_keys"
+          ? issue.keys.map((key) => ({
+              path: [...issue.path, key].join("."),
+              message: "Unexpected field",
+            }))
+          : [{ path: issue.path.join("."), message: issue.message }],
+      ),
     },
   });
 }

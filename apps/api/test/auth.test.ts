@@ -978,6 +978,10 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
       await receiver.get(path).expect(200);
       const response = await receiver.get(path + "?unknown=1").expect(400);
       expect(response.body.error.code).toBe("VALIDATION_ERROR");
+      expect(response.body.error.details).toContainEqual({
+        path: "unknown",
+        message: "Unexpected field",
+      });
     }
     const differentExpiry = await receive([
       { ...line, batch_number: "ROLLED-BACK" },
