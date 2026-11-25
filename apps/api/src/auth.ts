@@ -6,7 +6,7 @@ import { createIssueRoutes } from "./issue-routes.js";
 import { createItemImportRoutes } from "./item-import.js";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import connectPgSimple from "connect-pg-simple";
-import express from "express";
+import express, { type Response } from "express";
 import rateLimit from "express-rate-limit";
 import session from "express-session";
 import type { Pool } from "pg";
@@ -35,6 +35,25 @@ const login = z.strictObject({
 });
 const cookie = { sameSite: "lax" as const, path: "/" };
 const Store = connectPgSimple(session);
+
+const emptyInput = z.strictObject({});
+
+function validateEmpty(input: unknown, res: Response, message: string) {
+  const result = emptyInput.safeParse(input);
+  if (result.success) return true;
+  res.status(400).json({
+    error: {
+      code: "VALIDATION_ERROR",
+      message,
+      details: result.error.issues.flatMap((issue) =>
+        issue.code === "unrecognized_keys"
+          ? issue.keys.map((path) => ({ path, message: "Unexpected field" }))
+          : [{ path: issue.path.join("."), message: issue.message }],
+      ),
+    },
+  });
+  return false;
+}
 
 export function createAuth(database: Pool, secret: string, secure: boolean) {
   const router = express.Router();
@@ -186,13 +205,23 @@ export function createAuth(database: Pool, secret: string, secure: boolean) {
       },
     }),
   );
-  router.get("/auth/me", (_req, res) =>
+  router.get("/auth/me", (req, res) => {
+    if (!validateEmpty(req.query, res, "Check the query fields")) return;
     res.json({
       ...userResponse(res.locals.user),
       permissions: res.locals.permissions,
-    }),
-  );
+    });
+  });
   router.post("/auth/logout", (req, res, next) => {
+    if (!validateEmpty(req.query, res, "Check the query fields")) return;
+    if (
+      !validateEmpty(
+        req.body === undefined ? {} : req.body,
+        res,
+        "Check the submitted fields",
+      )
+    )
+      return;
     const userId = req.session.userId;
     req.session.destroy((error) => {
       if (error) return next(error);

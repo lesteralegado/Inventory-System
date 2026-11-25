@@ -28,3 +28,4 @@
 - Transaction reversal rejects unknown query fields before any ledger write. The HTTP regression verifies that a valid reversal can still be submitted afterward.
 - PostgreSQL-backed approval tests verify staff and viewer access denials and the exact audit records for requests, approvals, and rejections, including requester and reviewer identities.
 - Dashboard, settings, receipt detail, and batch detail reject unsupported query fields. PostgreSQL-backed HTTP tests verify that valid requests still succeed and invalid requests return the documented validation error.
+- Current-user reads and sign-out reject unsupported query fields. Sign-out also rejects unexpected JSON bodies after the session and CSRF checks. HTTP coverage confirms an invalid request preserves the session and normal sign-out revokes it.
