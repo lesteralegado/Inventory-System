@@ -11,6 +11,7 @@ const text = (length: number) =>
     .transform((value) => value || null)
     .nullable()
     .optional();
+const emptyQuery = z.strictObject({});
 const receipt = z.strictObject({
   delivery_reference: text(200),
   supplier_id: z.uuid().nullable().optional(),
@@ -86,9 +87,11 @@ export function createReceivingRoutes(database: Pool) {
     }
   });
   router.get("/receipts/:id", async (req, res) => {
+    if (!validate(emptyQuery, req.query, res)) return;
     respond(res, await receiving.receipt(req.params.id), "Receipt");
   });
   router.get("/batches/:id", async (req, res) => {
+    if (!validate(emptyQuery, req.query, res)) return;
     respond(res, await receiving.batch(req.params.id), "Batch");
   });
   router.get("/items/:id/batches", async (req, res) => {

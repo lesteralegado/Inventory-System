@@ -802,6 +802,8 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
     );
     const dashboard = (await agent.get("/api/v1/dashboard").expect(200)).body;
     for (const path of [
+      "/dashboard",
+      "/settings",
       "/transactions/options",
       `/transactions/${dashboard.transactions[0].id}`,
       "/reports/categories",
@@ -969,6 +971,14 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
         { batch_number: "CL-3" },
       ],
     });
+    for (const path of [
+      receiptPath,
+      "/api/v1/batches/" + created.body.lines[0].batch_id,
+    ]) {
+      await receiver.get(path).expect(200);
+      const response = await receiver.get(path + "?unknown=1").expect(400);
+      expect(response.body.error.code).toBe("VALIDATION_ERROR");
+    }
     const differentExpiry = await receive([
       { ...line, batch_number: "ROLLED-BACK" },
       { ...line, batch_number: "cl-1", expiry_date: "2099-02-01" },
