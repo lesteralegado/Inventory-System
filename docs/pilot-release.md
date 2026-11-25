@@ -14,7 +14,7 @@ CI publishes the verified image to GitHub Container Registry with the full commi
 
 ## Rehearse container and performance checks
 
-Use a Docker network and a fresh disposable PostgreSQL database named `inventory_perf`. Apply migrations using the database owner. Run the production image built from `Dockerfile` against that database with a restricted login. The rehearsal app may use `RENDER=true` to simulate the HTTPS proxy when localhost clients set `X-Forwarded-Proto`.
+Use a Docker network and a fresh disposable PostgreSQL database named `inventory_perf`. Apply migrations using the database owner. Run the production image built from `Dockerfile` against that database with a restricted login. Set `APP_URL` to the exact mapped localhost origin so browser sign-in passes the origin check. The rehearsal app may use `RENDER=true` to simulate the HTTPS proxy when localhost clients set `X-Forwarded-Proto`.
 
 1. Generate an Argon2id hash from an isolated fixture password using the API's `@node-rs/argon2` dependency. Pass it as `fixture_hash` to `psql` when running [the performance seed](../scripts/seed-pilot-performance.sql). Pass `item_count=500`, `batch_count=3000`, and `transaction_count=100000` for the build-plan dataset. For the architecture target, use a new database with 10,000 items, 12,000 batches, and 200,000 transactions. The seed prints the final counts.
 2. Set `PERF_ORIGIN` to the local app and `PERF_PASSWORD` to the fixture password for the current shell. Run `k6 run scripts/check-pilot-performance.mjs`. The check measures authenticated item, stock, batch, alert, and transaction pages separately against a 300 ms p95. If you run k6 in Docker on the dedicated rehearsal network, use the app alias `http://pilot-app:10000` as the origin. [k6 thresholds](https://grafana.com/docs/k6/latest/using-k6/thresholds/)
@@ -23,11 +23,11 @@ Use a Docker network and a fresh disposable PostgreSQL database named `inventory
 
 ## Reconcile a staged restore
 
-Confirm daily encrypted backups, off-primary storage, and 30 days of retention. Check the actual Supabase project's backup history and retention before counting this gate as passed. If the configured plan retains fewer than 30 days, record the approved mechanism that covers the rest. [Supabase backups](https://supabase.com/docs/guides/platform/backups)
+Run the restore drill quarterly. Confirm daily encrypted backups, off-primary storage, and 30 days of retention. Check the actual Supabase project's backup history and retention before counting this gate as passed. If the configured plan retains fewer than 30 days, record the approved mechanism that covers the rest. [Supabase backups](https://supabase.com/docs/guides/platform/backups)
 
 1. Select a backup and matching source manifest for the same recovery point. For a planned logical backup, capture both with a shared database snapshot or while staging writes are paused. Export [the stock manifest query](../scripts/pilot-stock-manifest.sql) with `psql -X --csv -v ON_ERROR_STOP=1` and retain it alongside the backup in approved storage.
 2. Restore into a fresh isolated staging database or a separate Supabase project. Verify that the restored database is separate from the active service before connecting any clients. Recreate the restricted runtime login as needed and verify its role membership. [Supabase restore to a new project](https://supabase.com/docs/guides/platform/clone-project)
-3. Run the same manifest query against the restored database and compare the CSV contents or SHA-256 digests. The result must match for every item. Verify health and sign-in against the restore target and record the backup date, restore duration, comparison result, and operator. The recovery targets are 24 hours of data loss and eight hours to restore service.
+3. Export the restored manifest with the same query, CSV options, and client. Run `node scripts/compare-pilot-stock.mjs source.csv restored.csv` against the two exports. The command fails if the manifests differ. Verify health and sign-in against the restore target and record the backup date, restore duration, comparison result, and operator. The recovery targets are 24 hours of data loss and eight hours to restore service.
 
 ## Record operational acceptance
 
@@ -35,6 +35,6 @@ Confirm daily encrypted backups, off-primary storage, and 30 days of retention. 
 | --- | --- |
 | Monitoring | A one-minute HTTPS check against `/api/v1/health`, its delivered admin email from an approved alert test, and the configured log retention. |
 | Error reporting | API and browser error events for a staged test, plus an inspection showing that the collector omits credentials, cookies, request payloads, and personal data. |
-| Notifications | An SMTP test digest received by the intended administrator. |
+| Notifications | SMTP test digest evidence if digest delivery is included in the pilot. See the open scope question in the [specification questions](../specs/clinic-inventory-specs/QUESTIONS.md). |
 | Release acceptance | Exact commit, must-have acceptance results, production dependency and passive security checks, and any open finding. |
 | Clinic sign-off | Date, release commit, reviewer role, and an explicit pass for receiving, issuing, and reviewing alerts. |

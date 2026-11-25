@@ -127,6 +127,15 @@
   fixture because the architecture specifies no batch count.
 - Owner to confirm: Project maintainer.
 
+## 2026-11-25: SMTP digest at pilot release
+
+- Spec reference: Deployment sections 5 and 7, FR-STOCK-006, and the build plan's pilot scope.
+- Question: Does the release checklist require daily digest delivery when the
+  build plan defers Should-have features?
+- Option chosen (temporary): Track digest delivery as a deferred scope item.
+  Keep the uptime alert delivery test in the pilot gate.
+- Owner to confirm: Project maintainer.
+
 Agents log unresolved ambiguities here. Format:
 
 ## YYYY-MM-DD: short title
