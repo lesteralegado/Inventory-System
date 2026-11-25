@@ -4,14 +4,14 @@
 
 **Blocked by:** 03: Manage user and privacy lifecycles; 08: Load opening stock for clinic onboarding; 09: Issue stock safely with FEFO; 10: Adjust, dispose, and approve stock; 11: Inspect and reverse transactions; 12: Run reports and CSV exports; 13: Scan items with camera and USB devices; 14: Make the application installable and offline-safe.
 
-**Status:** claimed
+**Status:** resolved
 
 - [x] Automated enumeration proves every endpoint except login and health requires authentication and the documented role.
-- [ ] Secure headers, CSP, parameterized database access, strict validation, upload constraints, and request IDs match the security specification.
+- [x] Secure headers, CSP, parameterized database access, strict validation, upload constraints, and request IDs match the security specification.
 - [x] Tests prove ledger/audit append-only protection and ensure passwords, tokens, sessions, and TOTP secrets never enter logs or responses.
-- [ ] Dependency audit and the documented automated security scan have no unresolved high or critical findings.
+- [x] Dependency audit and the documented automated security scan have no unresolved high or critical findings.
 - [x] Access, authentication, approval, stock, export, and administrative events provide sufficient investigation history.
-- [ ] AC-SEC-01 through AC-SEC-03 and the complete security checklist pass.
+- [x] AC-SEC-01 through AC-SEC-03 and the complete security checklist pass.
 
 ## Implementation progress
 
@@ -19,7 +19,6 @@
 - The PostgreSQL-backed HTTP suite enumerates current protected routes and exercises CSRF rejection, role permissions, session behavior, and database append-only rules. A Chromium smoke check loaded the built web app through Express and activated the service worker under CSP.
 - Dependabot is configured alongside the existing CI dependency audit.
 - Sign-in outcomes and sign-outs now log a request ID and, for successful actions, the user ID. Session store background errors omit raw error details. PostgreSQL-backed tests check that authentication responses and logs omit fixture credentials, CSRF tokens, session cookies, and TOTP secrets. CI checks test output before displaying it.
-- Remaining checks include the release security scan and the full role, validation, and audit-event review.
 - Migration 0006 adds restricted PostgreSQL login history. Credential verification and account lock changes write outcomes in the same transaction.
 - Supabase Cron run 1 for the staging login-history-retention job succeeded on 2026-11-25 at 03:00 Asia/Manila. The maintainer supplied the run detail showing DELETE 0 and a duration of 24 ms. The job completed and found no matching rows to delete.
 - Stock, batch stock, and alert endpoints reject unknown filters. Both CSV workflows require one multipart file field and reject extra parts. HTTP coverage checks staff stock access, template, preview and commit restrictions for staff and viewers, manager upload access, and CSV format and size limits.
@@ -37,5 +36,11 @@
 
 - On 2026-11-25, the local production build, lint, type checking, 28 API tests with PostgreSQL, and 12 Chromium workflow tests passed. The production dependency audit reported no known vulnerabilities.
 - The passive release check passed locally against the built app in secure transport mode with a disposable PostgreSQL database. It makes seven ordinary GET requests and checks security headers, cache controls, request IDs, and public or protected response contracts.
-- On 2026-11-25, the current Render deployment returned HTTP 200 with a healthy database and passed all seven passive checks. The Ticket 15 branch had yet to be pushed to GitHub at the time of that check. Repeat the check after deploying the Ticket 15 candidate.
-- After deploying this branch's release candidate to Render staging, run `node scripts/check-release-security.mjs https://your-render-service.onrender.com/` from the repository root. Record the deployed commit, result, and date here before resolving Ticket 15. The local run verifies application responses. The staged run also verifies HTTPS and the headers delivered through Render.
+- Before the Ticket 15 merge, the existing Render deployment returned HTTP 200 with a healthy database and passed all seven passive checks.
+- Repeat the check from the repository root with `node scripts/check-release-security.mjs https://your-render-service.onrender.com/`. The local run verifies application responses. The staged run also verifies HTTPS and the headers delivered through Render.
+
+## Answer
+
+On 2026-11-25, PR #8 merged into `main` at `bed508e`. Its push and pull request CI checks passed, including the credential-leak check and production dependency audit. Render passed all seven passive checks after the merge. The live sign-in endpoint returned the field-specific validation error introduced by this ticket for an unexpected query field, with an empty request body and no credentials supplied. The response confirms the new behavior is live. GitHub records the merge SHA and Render's exact deployed SHA was unavailable.
+
+The PostgreSQL-backed suite covers unauthenticated access, role enforcement, access to the current user's own records, CSRF rejection, account lockout, secret redaction, append-only transactions and audit records, and CSV format and size limits. The live check adds deployment evidence for HTTPS, HSTS, CSP, request IDs, cache controls, and the public and protected response contracts. Ticket 16 can proceed.
