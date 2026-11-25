@@ -259,7 +259,7 @@ export function Catalog({ editable }: { editable: boolean }) {
               open(item.id);
             }}
           >
-            <label>
+            <label className="catalog-code-field">
               Exact SKU or barcode{" "}
               <input name="code" maxLength={200} required />
             </label>

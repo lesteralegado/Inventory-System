@@ -107,3 +107,17 @@
     }
   }
 }
+.catalog fieldset:has(> .catalog-code-field) {
+  display: grid;
+  grid-template-columns: minmax(0, 13rem) auto;
+  justify-content: start;
+  align-items: end;
+}
+
+.catalog-code-field input {
+  width: 100%;
+}
+
+.catalog-code-field ~ p {
+  grid-column: 1 / -1;
+}

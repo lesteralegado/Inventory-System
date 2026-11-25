@@ -16,4 +16,4 @@
 
 ## Implementation and verification
 
-Chromium passed production installability checks, offline shell reload, stock snapshot and disabled writes, fresh stock on reconnect, and 360 px and axe checks on the offline view and 11 main screens with seeded browser fixtures. Physical Android Chrome and iOS Safari installation remain to be verified before closing AC-PWA-01. The offline snapshot is limited to the first stock page and a 30-minute tab session window.
+Chromium passed production installability checks, offline shell reload, stock snapshot and disabled writes, fresh stock on reconnect, and 360 px and axe checks on the offline view and 11 main screens with seeded browser fixtures. The maintainer confirmed iOS home-screen installation on the Render staging deployment. Android Chrome installation remains to be verified before closing AC-PWA-01. The offline snapshot is limited to the first stock page and a 30-minute tab session window.
