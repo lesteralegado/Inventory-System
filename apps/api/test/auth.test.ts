@@ -116,6 +116,13 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
       .send({ unexpected: true })
       .expect(400);
     expect(badLogout.body.error.code).toBe("VALIDATION_ERROR");
+    await agent.get("/api/v1/auth/me").send({ unexpected: true }).expect(400);
+    await agent
+      .post("/api/v1/auth/logout")
+      .set("X-CSRF-Token", token)
+      .type("text/plain")
+      .send("unexpected")
+      .expect(415);
     await agent
       .post("/api/v1/auth/logout?unexpected=1")
       .set("X-CSRF-Token", token)

@@ -6,7 +6,7 @@ import { createIssueRoutes } from "./issue-routes.js";
 import { createItemImportRoutes } from "./item-import.js";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import connectPgSimple from "connect-pg-simple";
-import express, { type Response } from "express";
+import express, { type Request, type Response } from "express";
 import rateLimit from "express-rate-limit";
 import session from "express-session";
 import type { Pool } from "pg";
@@ -53,6 +53,24 @@ function validateEmpty(input: unknown, res: Response, message: string) {
     },
   });
   return false;
+}
+
+function validateSessionRequest(req: Request, res: Response) {
+  if (!validateEmpty(req.query, res, "Check the query fields")) return false;
+  if (
+    req.get("Content-Length") !== "0" &&
+    req.is("application/json") === false
+  ) {
+    res.status(415).json({
+      error: {
+        code: "UNSUPPORTED_MEDIA_TYPE",
+        message: "Use application/json for request bodies",
+      },
+    });
+    return false;
+  }
+  const body = req.body === undefined ? {} : req.body;
+  return validateEmpty(body, res, "Check the submitted fields");
 }
 
 export function createAuth(database: Pool, secret: string, secure: boolean) {
@@ -206,22 +224,14 @@ export function createAuth(database: Pool, secret: string, secure: boolean) {
     }),
   );
   router.get("/auth/me", (req, res) => {
-    if (!validateEmpty(req.query, res, "Check the query fields")) return;
+    if (!validateSessionRequest(req, res)) return;
     res.json({
       ...userResponse(res.locals.user),
       permissions: res.locals.permissions,
     });
   });
   router.post("/auth/logout", (req, res, next) => {
-    if (!validateEmpty(req.query, res, "Check the query fields")) return;
-    if (
-      !validateEmpty(
-        req.body === undefined ? {} : req.body,
-        res,
-        "Check the submitted fields",
-      )
-    )
-      return;
+    if (!validateSessionRequest(req, res)) return;
     const userId = req.session.userId;
     req.session.destroy((error) => {
       if (error) return next(error);
