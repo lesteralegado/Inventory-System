@@ -7,6 +7,7 @@ export default [
       "**/dist/**",
       "**/coverage/**",
       ".agents/**",
+      ".github/skills/**",
       ".claude/**",
       ".pnpm-store/**",
     ],

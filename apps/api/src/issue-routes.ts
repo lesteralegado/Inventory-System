@@ -46,15 +46,13 @@ const validate = <T>(schema: z.ZodType<T>, value: unknown) => {
 
 function respondError(error: unknown, res: Response) {
   if (!(error instanceof IssueError)) throw error;
-  res
-    .status(error.status)
-    .json({
-      error: {
-        code: error.code,
-        message: error.message,
-        details: error.details,
-      },
-    });
+  res.status(error.status).json({
+    error: {
+      code: error.code,
+      message: error.message,
+      details: error.details,
+    },
+  });
 }
 
 export function createIssueRoutes(database: Pool) {
