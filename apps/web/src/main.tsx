@@ -57,7 +57,7 @@ type AlertFilter = Parameters<typeof Alerts>[0]["initialType"];
 
 function Inventory({ reconnected }: { reconnected: boolean }) {
   const [user, setUser] = useState<ClinicUser | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [checkingSession, setCheckingSession] = useState(true);
   const [signingIn, setSigningIn] = useState(false);
   const [error, setError] = useState("");
   const [clinicName, setClinicName] = useState("");
@@ -165,7 +165,7 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
         setError("Unable to connect to Clinic Inventory.");
       })
       .finally(() => {
-        if (!request.signal.aborted) setLoading(false);
+        if (!request.signal.aborted) setCheckingSession(false);
       });
     return () => request.abort();
   }, []);
@@ -292,7 +292,11 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
         }
       >
         {user && error && <p role="alert">{error}</p>}
-        {user ? (
+        {checkingSession ? (
+          <div role="status">
+            <h1>Checking session…</h1>
+          </div>
+        ) : user ? (
           <>
             {user.must_change_password || !user.privacy_acknowledged_at ? (
               <FirstLogin user={user} onChange={setUser} />
@@ -439,12 +443,7 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
             )}
           </>
         ) : (
-          <SignInForm
-            error={error}
-            loading={loading}
-            signingIn={signingIn}
-            onSubmit={signIn}
-          />
+          <SignInForm error={error} signingIn={signingIn} onSubmit={signIn} />
         )}
       </main>
     </div>
@@ -453,12 +452,10 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
 
 function SignInForm({
   error,
-  loading,
   signingIn,
   onSubmit,
 }: {
   error: string;
-  loading: boolean;
   signingIn: boolean;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
@@ -479,15 +476,11 @@ function SignInForm({
         />
         <label htmlFor="sign-in-password">Password</label>
         <PasswordInput />
-        <button className="workspace-primary" disabled={loading || signingIn}>
-          {signingIn
-            ? "Signing in…"
-            : loading
-              ? "Checking session…"
-              : "Sign in"}
+        <button className="workspace-primary" disabled={signingIn}>
+          {signingIn ? "Signing in…" : "Sign in"}
         </button>
         <span className="sign-in-status" role="status">
-          {signingIn ? "Signing in" : loading ? "Checking session" : ""}
+          {signingIn ? "Signing in" : ""}
         </span>
       </form>
       <p className="sign-in-help">
