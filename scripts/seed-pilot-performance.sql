@@ -1,4 +1,8 @@
 \set ON_ERROR_STOP on
+\if :{?adjustment_count}
+\else
+  \set adjustment_count 0
+\endif
 
 BEGIN;
 DO $$
@@ -41,14 +45,21 @@ SELECT batch.id, batch.item_id, 'PERF-' || batch.number,
        100, u.id
 FROM perf_batches batch CROSS JOIN users u;
 
-INSERT INTO transactions (txn_type, item_id, batch_id, qty_change, unit_cost_centavos, performed_by, occurred_at)
-SELECT CASE WHEN n <= :'batch_count'::integer OR (n / :'batch_count'::integer) % 2 = 0
+INSERT INTO transactions (txn_type, item_id, batch_id, qty_change, unit_cost_centavos, performed_by, occurred_at, reason)
+SELECT CASE WHEN fixture.is_adjustment THEN 'ADJUST'::txn_type
+            WHEN n <= :'batch_count'::integer OR (n / :'batch_count'::integer) % 2 = 0
             THEN 'RECEIVE'::txn_type ELSE 'ISSUE'::txn_type END,
        batch.item_id, batch.id,
-       CASE WHEN n <= :'batch_count'::integer OR (n / :'batch_count'::integer) % 2 = 0 THEN 25 ELSE -1 END,
-       100, u.id, now() - (:'transaction_count'::integer - n + 1) * interval '1 second'
+       CASE WHEN fixture.is_adjustment THEN 1
+            WHEN n <= :'batch_count'::integer OR (n / :'batch_count'::integer) % 2 = 0 THEN 25 ELSE -1 END,
+       100, u.id, now() - (:'transaction_count'::integer - n + 1) * interval '1 second',
+       CASE WHEN fixture.is_adjustment
+            THEN CASE WHEN n % 2 = 0 THEN 'count correction' ELSE 'other' END END
 FROM generate_series(1, :'transaction_count'::integer) n
 JOIN perf_batches batch ON batch.number = (n - 1) % :'batch_count'::integer + 1
+CROSS JOIN LATERAL (VALUES (
+  n > :'transaction_count'::integer - :'adjustment_count'::integer AND n > :'batch_count'::integer
+)) fixture(is_adjustment)
 CROSS JOIN users u;
 COMMIT;
 

@@ -195,7 +195,7 @@ All reports support `format=json` (default) or `format=csv`. CSV requires export
 | GET | /export/stock.csv | any with export permission | Current stock for all active items |
 | GET | /export/transactions.csv | any with export permission | Same filters as /transactions. Exports all matching rows with a UTF-8 BOM. |
 
-Transaction CSV downloads may return `429 RATE_LIMITED` when the service is at its concurrent export limit. Downloads that stop making network progress for 30 seconds are closed. A permitted HEAD request validates the filters and returns attachment headers without opening a cursor or recording a download.
+Transaction, item, stock and report CSV downloads share a concurrent export limit. Requests over the limit return `429 RATE_LIMITED`. Downloads that stop making network progress for 30 seconds are closed. A permitted HEAD request validates the filters and returns attachment headers without opening a cursor or recording a download.
 
 Item CSVs use the header returned by the template. The `category` column uses the existing category name and `storage_location` uses the existing location code. Leave barcode, generic name, storage location, and notes empty when they do not apply. Enter the reorder level as a nonnegative integer and the two flags as `true` or `false`.
 

@@ -12,6 +12,11 @@ assert(
   [100_000, 200_000].includes(transactions),
   "Set the fixture transaction count",
 );
+const adjustments = Number(process.env.PERF_ADJUSTMENT_COUNT ?? 0);
+assert(
+  adjustments === 0 || adjustments === 50_000,
+  "Use the standard fixture or the 50,000-adjustment fixture",
+);
 
 const prefix = origin + "/api/v1";
 const proxyHeaders = { "X-Forwarded-Proto": "https" };
@@ -40,19 +45,20 @@ async function request(path) {
   return response;
 }
 
-async function download() {
+async function download(path, name, firstColumns, expectedRows) {
   const start = performance.now();
-  const response = await request("/export/transactions.csv");
+  const response = await request(path);
   assert.equal(response.headers.get("content-type"), "text/csv; charset=utf-8");
-  assert.match(
-    response.headers.get("content-disposition") ?? "",
-    /transactions\.csv/,
+  assert(
+    response.headers.get("content-disposition")?.includes(`${name}.csv`),
+    "Expected a CSV attachment",
   );
   assert.equal(response.headers.get("transfer-encoding"), "chunked");
   const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
   let bytes = 0;
   let lines = 0;
   let preview = "";
+  let tail = "";
   let firstChunk;
   for await (const chunk of response.body) {
     if (firstChunk === undefined) firstChunk = performance.now() - start;
@@ -60,13 +66,16 @@ async function download() {
     const text = decoder.decode(chunk, { stream: true });
     lines += text.split("\n").length - 1;
     if (preview.length < 1_024) preview = (preview + text).slice(0, 1_024);
+    if (name === "adjustments") tail = (tail + text).slice(-1_024);
   }
-  assert(preview.startsWith("\uFEFFid,occurred_at,txn_type,"));
+  assert(preview.startsWith("\uFEFF" + firstColumns));
   assert(
     preview.includes('"\'=SUM(1,2)"'),
     "Expected escaped synthetic formula",
   );
-  assert.equal(lines, transactions + 1);
+  assert.equal(lines, expectedRows + 1);
+  if (name === "adjustments")
+    assert.equal(tail.match(/^"reason_total",/gm)?.length, 2);
   return {
     bytes,
     rows: lines - 1,
@@ -75,7 +84,16 @@ async function download() {
   };
 }
 
-const downloads = await Promise.all(Array.from({ length: 3 }, download));
+const downloads = await Promise.all(
+  Array.from({ length: 3 }, () =>
+    download(
+      "/export/transactions.csv",
+      "transactions",
+      "id,occurred_at,txn_type,",
+      transactions,
+    ),
+  ),
+);
 const reports = [];
 for (const [name, query] of [
   ["valuation", "as_of=2099-01-01"],
@@ -93,4 +111,12 @@ for (const [name, query] of [
     total_ms: Math.round(performance.now() - start),
   });
 }
-console.log(JSON.stringify({ downloads, reports }, null, 2));
+const adjustmentCsv = adjustments
+  ? await download(
+      "/export/reports/adjustments.csv?from=2020-01-01&to=2099-01-01",
+      "adjustments",
+      "row_type,item_id,sku,",
+      adjustments + 2,
+    )
+  : undefined;
+console.log(JSON.stringify({ downloads, reports, adjustmentCsv }, null, 2));
