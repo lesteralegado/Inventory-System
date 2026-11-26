@@ -127,6 +127,15 @@
   fixture because the architecture specifies no batch count.
 - Owner to confirm: Project maintainer.
 
+## 2026-11-25: Performance workload mix
+
+- Spec reference: Architecture section 7 and T8.3.
+- Question: Which filter mix and concurrent workload should qualify the list p95?
+- Option chosen (temporary): Measure first pages, selective filters, and deep
+  stock and transaction pages with four requests in flight, 25 rows per page,
+  and independent p95 results for each case.
+- Owner to confirm: Project maintainer.
+
 ## 2026-11-25: SMTP digest at pilot release
 
 - Spec reference: Deployment sections 5 and 7, FR-STOCK-006, and the build plan's pilot scope.
@@ -134,6 +143,23 @@
   build plan defers Should-have features?
 - Option chosen (temporary): Track digest delivery as a deferred scope item.
   Keep the uptime alert delivery test in the pilot gate.
+- Owner to confirm: Project maintainer.
+
+## 2026-11-25: Free-text stock movement privacy and retention alerts
+
+- Spec reference: Security and Compliance section 4 and Deployment section 7.
+- Question: Who reviews retention job failures, and which clinic destinations and authorized receivers could use controlled choices?
+- Option chosen (temporary): Keep the contracted free text with staff guidance and strict schemas. Document daily run-history review by the database owner until a failure notification is verified. Clinic operations and the data protection officer should confirm the free-text policy and review ownership before release acceptance.
+- Owner to confirm: Project maintainer.
+
+## 2026-11-25: Android Chrome installation coverage
+
+- Spec reference: AC-PWA-01 and UI section 1.
+- Question: Which Android and Chrome versions should the pilot's physical
+  installation check cover?
+- Option chosen (temporary): Record the device, Android version, Chrome
+  version, and observed launcher name and icon for the tested device. Keep
+  minimum supported versions open.
 - Owner to confirm: Project maintainer.
 
 Agents log unresolved ambiguities here. Format:

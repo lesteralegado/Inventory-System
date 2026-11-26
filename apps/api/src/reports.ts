@@ -1,4 +1,5 @@
 import type { Pool } from "pg";
+import { csvCursorQueryTimeoutMs, queryRows } from "./query-rows.js";
 
 const item = "i.id AS item_id,i.sku,i.name AS item_name";
 const range =
@@ -10,120 +11,180 @@ type Ledger = {
   item_name: string;
   category_id: string;
   category_name: string;
-  txn_type: string;
-  qty_change: number;
-  unit_cost_centavos: string;
-  current_cost: string | null;
-};
-function totals<T extends object>(
-  map: Map<string, T & { qty: bigint; value: bigint }>,
-  key: string,
-  labels: T,
-  qty: bigint,
-  value: bigint,
-) {
-  const prior = map.get(key);
-  map.set(key, {
-    ...labels,
-    qty: qty + (prior?.qty ?? 0n),
-    value: value + (prior?.value ?? 0n),
-  });
-}
-function valuationRows<T extends object>(
-  rows: Iterable<T & { qty: bigint; value: bigint }>,
-) {
-  return [...rows].map(({ qty, value, ...labels }) => ({
-    ...labels,
+  qty_change: number | string;
+} & (
+  | { txn_type: string; unit_cost_centavos: string; current_cost: null }
+  | { txn_type: null; unit_cost_centavos: null; current_cost: string }
+);
+function valuationTotal(qty: bigint, value: bigint) {
+  return {
     on_hand: qty.toString(),
     value_centavos: value.toString(),
-  }));
+  };
+}
+
+function valuationItem(row: Ledger, qty: bigint, value: bigint) {
+  const { item_id, sku, item_name, category_id, category_name } = row;
+  return { item_id, sku, item_name, category_id, category_name, qty, value };
 }
 
 export function createReports(db: Pool) {
   async function read(sql: string, args: unknown[] = []) {
     return { data: (await db.query(sql, args)).rows };
   }
-  return {
-    categories: () => read("SELECT id,name FROM categories ORDER BY name,id"),
-    async valuation(asOf: string, categoryId?: string) {
-      const { rows } = await db.query<Ledger>(
-        `
-        SELECT ${item},t.batch_id,t.txn_type,t.qty_change,t.unit_cost_centavos,c.id AS category_id,c.name AS category_name,
-          CASE WHEN NOT EXISTS (
-            SELECT 1 FROM transactions later
-            WHERE later.batch_id=t.batch_id
-              AND later.occurred_at >= (($1::date+1)::timestamp AT TIME ZONE 'Asia/Manila')
-          ) THEN b.weighted_average_cost_centavos END AS current_cost
-        FROM transactions t JOIN items i ON i.id=t.item_id JOIN categories c ON c.id=i.category_id
-        JOIN batches b ON b.id=t.batch_id
-        WHERE t.occurred_at < (($1::date+1)::timestamp AT TIME ZONE 'Asia/Manila')
-          AND ($2::uuid IS NULL OR c.id=$2)
+  function readOrStream(sql: string, args: unknown[] = []) {
+    return {
+      json: () => read(sql, args),
+      rows: (signal: AbortSignal) => cursor(sql, args, signal),
+    };
+  }
+  function cursor(sql: string, args: unknown[], signal: AbortSignal) {
+    return queryRows(db, sql, args, {
+      signal,
+      queryTimeoutMs: csvCursorQueryTimeoutMs,
+    });
+  }
+  async function* valuationItems(
+    asOf: string,
+    categoryId?: string,
+    signal?: AbortSignal,
+  ) {
+    const rows = queryRows<Ledger>(
+      db,
+      `
+        WITH future AS MATERIALIZED (
+          SELECT DISTINCT batch_id FROM transactions
+          WHERE occurred_at >= (($1::date+1)::timestamp AT TIME ZONE 'Asia/Manila')
+        ), ledger AS (
+          SELECT t.item_id,t.batch_id,t.txn_type::text,t.qty_change::bigint,t.unit_cost_centavos,
+            t.occurred_at,t.created_at,t.receipt_line,t.id,NULL::bigint AS current_cost
+          FROM transactions t JOIN future USING (batch_id)
+          WHERE t.occurred_at < (($1::date+1)::timestamp AT TIME ZONE 'Asia/Manila')
+          UNION ALL
+          SELECT t.item_id,t.batch_id,NULL,sum(t.qty_change),NULL,NULL,NULL,NULL,NULL,b.weighted_average_cost_centavos
+          FROM transactions t JOIN batches b ON b.id=t.batch_id
+          LEFT JOIN future f ON f.batch_id=t.batch_id
+          WHERE f.batch_id IS NULL
+          GROUP BY t.item_id,t.batch_id,b.weighted_average_cost_centavos
+        )
+        SELECT ${item},t.batch_id,t.txn_type,t.qty_change,t.unit_cost_centavos,
+          c.id AS category_id,c.name AS category_name,t.current_cost
+        FROM ledger t JOIN items i ON i.id=t.item_id JOIN categories c ON c.id=i.category_id
+        WHERE ($2::uuid IS NULL OR c.id=$2)
         ORDER BY c.name,i.name,i.id,t.batch_id,t.occurred_at,t.created_at,t.receipt_line,t.id
       `,
-        [asOf, categoryId],
+      [asOf, categoryId],
+      signal ? { signal, queryTimeoutMs: csvCursorQueryTimeoutMs } : undefined,
+    );
+    let previous: Ledger | undefined;
+    let batchQty = 0n;
+    let batchCost = 0n;
+    let itemQty = 0n;
+    let itemValue = 0n;
+    for await (const row of rows) {
+      if (previous && previous.batch_id !== row.batch_id) {
+        itemQty += batchQty;
+        itemValue += batchQty * batchCost;
+        batchQty = 0n;
+        batchCost = 0n;
+        if (previous.item_id !== row.item_id) {
+          yield valuationItem(previous, itemQty, itemValue);
+          itemQty = 0n;
+          itemValue = 0n;
+        }
+      }
+      const change = BigInt(row.qty_change);
+      const qty = batchQty + change;
+      batchCost =
+        row.current_cost !== null
+          ? BigInt(row.current_cost)
+          : row.txn_type === "RECEIVE"
+            ? batchQty > 0n
+              ? (batchQty * batchCost +
+                  change * BigInt(row.unit_cost_centavos) +
+                  qty / 2n) /
+                qty
+              : BigInt(row.unit_cost_centavos)
+            : batchCost;
+      batchQty = qty;
+      previous = row;
+    }
+    if (previous) {
+      yield valuationItem(
+        previous,
+        itemQty + batchQty,
+        itemValue + batchQty * batchCost,
       );
-      const batches = new Map<
-        string,
-        { row: Ledger; qty: bigint; cost: bigint }
-      >();
-      for (const row of rows) {
-        const prior = batches.get(row.batch_id) ?? { qty: 0n, cost: 0n };
-        const change = BigInt(row.qty_change);
-        const qty = prior.qty + change;
-        const cost =
-          row.current_cost !== null
-            ? BigInt(row.current_cost)
-            : row.txn_type === "RECEIVE"
-              ? prior.qty > 0n
-                ? (prior.qty * prior.cost +
-                    change * BigInt(row.unit_cost_centavos) +
-                    qty / 2n) /
-                  qty
-                : BigInt(row.unit_cost_centavos)
-              : prior.cost;
-        batches.set(row.batch_id, { row, qty, cost });
-      }
-      type Category = Pick<Ledger, "category_id" | "category_name">;
-      const items = new Map<
-        string,
-        Category &
-          Pick<Ledger, "item_id" | "sku" | "item_name"> & {
-            qty: bigint;
-            value: bigint;
-          }
-      >();
-      const categories = new Map<
-        string,
-        Category & { qty: bigint; value: bigint }
-      >();
-      let total = 0n;
-      for (const { row, qty, cost } of batches.values()) {
-        const { item_id, sku, item_name, category_id, category_name } = row;
-        const value = qty * cost;
-        total += value;
-        totals(
-          items,
-          item_id,
-          { item_id, sku, item_name, category_id, category_name },
-          qty,
-          value,
-        );
-        totals(
-          categories,
-          category_id,
-          { category_id, category_name },
-          qty,
-          value,
-        );
-      }
-      return {
-        data: valuationRows(items.values()),
-        categories: valuationRows(categories.values()),
-        total_value_centavos: total.toString(),
+    }
+  }
+  async function* valuationRows(
+    asOf: string,
+    categoryId?: string,
+    signal?: AbortSignal,
+  ) {
+    type Category = Pick<Ledger, "category_id" | "category_name">;
+    const categories = new Map<
+      string,
+      Category & { qty: bigint; value: bigint }
+    >();
+    let total = 0n;
+    for await (const { qty, value, ...row } of valuationItems(
+      asOf,
+      categoryId,
+      signal,
+    )) {
+      const { category_id, category_name } = row;
+      const prior = categories.get(category_id);
+      categories.set(category_id, {
+        category_id,
+        category_name,
+        qty: qty + (prior?.qty ?? 0n),
+        value: value + (prior?.value ?? 0n),
+      });
+      total += value;
+      yield {
+        type: "item" as const,
+        row: { ...row, ...valuationTotal(qty, value) },
       };
-    },
+    }
+    for (const { qty, value, ...row } of categories.values()) {
+      yield {
+        type: "category_total" as const,
+        row: { ...row, ...valuationTotal(qty, value) },
+      };
+    }
+    yield {
+      type: "grand_total" as const,
+      row: { value_centavos: total.toString() },
+    };
+  }
+
+  return {
+    categories: () => read("SELECT id,name FROM categories ORDER BY name,id"),
+    valuation: (asOf: string, categoryId?: string) => ({
+      async json() {
+        const data = [];
+        const categories = [];
+        let total_value_centavos = "0";
+        for await (const { type, row } of valuationRows(asOf, categoryId)) {
+          if (type === "item") data.push(row);
+          else if (type === "category_total") categories.push(row);
+          else total_value_centavos = row.value_centavos;
+        }
+        return { data, categories, total_value_centavos };
+      },
+      async *rows(signal: AbortSignal) {
+        for await (const { type, row } of valuationRows(
+          asOf,
+          categoryId,
+          signal,
+        )) {
+          yield { row_type: type, ...row };
+        }
+      },
+    }),
     usage: (from: string, to: string, group: string) =>
-      read(
+      readOrStream(
         `
       SELECT ${item},CASE WHEN $3='destination' THEN t.destination ELSE NULL END AS destination,
         (-sum(t.qty_change::bigint))::text AS quantity_issued
@@ -134,7 +195,7 @@ export function createReports(db: Pool) {
         [from, to, group],
       ),
     expiry: (days: number) =>
-      read(
+      readOrStream(
         `
       SELECT ${item},b.id AS batch_id,b.batch_number,b.expiry_date::text,s.on_hand::text,
         (s.on_hand::numeric*b.weighted_average_cost_centavos)::text AS value_centavos
@@ -145,49 +206,79 @@ export function createReports(db: Pool) {
     `,
         [days],
       ),
-    async adjustments(from: string, to: string) {
-      const result = await read(
-        `
+    adjustments(from: string, to: string) {
+      const adjustmentsInRange = `t.txn_type IN ('ADJUST','DISPOSE') AND ${range}`;
+      const details = `
         SELECT ${item},t.id AS transaction_id,b.batch_number,t.txn_type,t.reason,t.qty_change,
           t.occurred_at,u.full_name AS performed_by_name,t.approval_id,
           (t.qty_change::numeric*t.unit_cost_centavos)::text AS value_change_centavos
         FROM transactions t JOIN items i ON i.id=t.item_id
           JOIN batches b ON b.id=t.batch_id JOIN users u ON u.id=t.performed_by
-        WHERE t.txn_type IN ('ADJUST','DISPOSE') AND ${range}
-        ORDER BY t.reason,t.occurred_at DESC,t.id
-      `,
-        [from, to],
-      );
-      const grouped = new Map<
-        string,
-        { reason: string; qty: bigint; value: bigint }
-      >();
-      for (const row of result.data)
-        totals(
-          grouped,
-          row.reason,
-          { reason: row.reason },
-          BigInt(row.qty_change),
-          BigInt(row.value_change_centavos),
-        );
+        WHERE ${adjustmentsInRange}
+      `;
+      const args = [from, to];
       return {
-        ...result,
-        groups: [...grouped.values()].map(({ reason, qty, value }) => ({
-          reason,
-          qty_change: qty.toString(),
-          value_change_centavos: value.toString(),
-        })),
+        async json() {
+          const result = await read(
+            details + " ORDER BY t.reason,t.occurred_at DESC,t.id",
+            args,
+          );
+          const grouped = new Map<
+            string | null,
+            { qty: bigint; value: bigint }
+          >();
+          for (const row of result.data) {
+            const prior = grouped.get(row.reason);
+            grouped.set(row.reason, {
+              qty: BigInt(row.qty_change) + (prior?.qty ?? 0n),
+              value: BigInt(row.value_change_centavos) + (prior?.value ?? 0n),
+            });
+          }
+          return {
+            ...result,
+            groups: [...grouped].map(([reason, { qty, value }]) => ({
+              reason,
+              qty_change: qty.toString(),
+              value_change_centavos: value.toString(),
+            })),
+          };
+        },
+        async *rows(signal: AbortSignal) {
+          const records = cursor(
+            `
+            SELECT 0 AS sort_group,d.* FROM (${details}) d
+            UNION ALL
+            SELECT 1 AS sort_group,NULL AS item_id,NULL AS sku,NULL AS item_name,
+              NULL AS transaction_id,NULL AS batch_number,NULL AS txn_type,
+              t.reason,sum(t.qty_change::bigint) AS qty_change,NULL AS occurred_at,
+              NULL AS performed_by_name,NULL AS approval_id,
+              sum(t.qty_change::numeric*t.unit_cost_centavos)::text AS value_change_centavos
+            FROM transactions t
+            WHERE ${adjustmentsInRange}
+            GROUP BY t.reason
+            ORDER BY sort_group,reason,occurred_at DESC,transaction_id
+            `,
+            args,
+            signal,
+          );
+          for await (const { sort_group, ...row } of records) {
+            yield {
+              row_type: sort_group === 0 ? "transaction" : "reason_total",
+              ...row,
+            };
+          }
+        },
       };
     },
     items: () =>
-      read(`
+      readOrStream(`
       SELECT i.sku,i.name,i.barcode,i.generic_name,c.name AS category,i.unit,l.code AS storage_location,
         i.reorder_level,i.has_expiry,i.is_controlled,i.notes
       FROM items i JOIN categories c ON c.id=i.category_id
         LEFT JOIN storage_locations l ON l.id=i.storage_location_id ORDER BY i.name,i.id
     `),
     stock: () =>
-      read(`
+      readOrStream(`
       SELECT ${item},c.name AS category_name,i.unit,i.reorder_level,s.on_hand::text,l.code AS storage_location
       FROM items i JOIN categories c ON c.id=i.category_id JOIN v_item_stock s ON s.item_id=i.id
       LEFT JOIN storage_locations l ON l.id=i.storage_location_id WHERE i.is_active ORDER BY i.name,i.id

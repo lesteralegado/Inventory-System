@@ -2,7 +2,7 @@ import { Router, type Request, type Response } from "express";
 import type { Pool } from "pg";
 import { z } from "zod";
 import { auditAccess } from "./access-audit.js";
-import { auditExport, encodeCsv } from "./csv-export.js";
+import { streamCsv, streamDatabaseCsv } from "./csv-export.js";
 import { itemCsvColumns } from "./item-import.js";
 import { createReports } from "./reports.js";
 import { MovementError } from "./stock-movements.js";
@@ -27,12 +27,10 @@ export function createReportRoutes(database: Pool) {
     name: string,
     schema: z.ZodType<T>,
     columns: readonly string[],
-    query: (filters: T) => Promise<{
-      data: Record<string, unknown>[];
-      categories?: Record<string, unknown>[];
-      groups?: Record<string, unknown>[];
-      total_value_centavos?: string;
-    }>,
+    query: (filters: T) => {
+      json: () => Promise<unknown>;
+      rows: (signal: AbortSignal) => AsyncIterable<Record<string, unknown>>;
+    },
     report = true,
   ) {
     const exportPath = "/export/" + (report ? "reports/" : "") + name + ".csv";
@@ -65,8 +63,13 @@ export function createReportRoutes(database: Pool) {
               message,
             })),
           );
-        const result = await query(filters.data);
+        if (download && req.method === "HEAD") {
+          await streamCsv(res, name, columns);
+          return;
+        }
+        const source = query(filters.data);
         if (!download) {
+          const result = await source.json();
           if (req.method === "GET")
             await auditAccess(
               database,
@@ -78,50 +81,25 @@ export function createReportRoutes(database: Pool) {
           res.json(result);
           return;
         }
-        const rows = result.categories
-          ? [
-              ...result.data.map((row) => ({ ...row, row_type: "item" })),
-              ...result.categories.map((row) => ({
-                ...row,
-                row_type: "category_total",
-              })),
-              {
-                row_type: "grand_total",
-                value_centavos: result.total_value_centavos,
-              },
-            ]
-          : result.groups
-            ? [
-                ...result.data.map((row) => ({
-                  ...row,
-                  row_type: "transaction",
-                })),
-                ...result.groups.map((row) => ({
-                  ...row,
-                  row_type: "reason_total",
-                })),
-              ]
-            : result.data;
-        const exportColumns =
-          result.categories || result.groups
-            ? ["row_type", ...columns]
-            : columns;
-        const contents = encodeCsv(
-          exportColumns,
-          rows.map((row: Record<string, unknown>) =>
-            exportColumns.map((column) =>
-              integerFields.has(column) && typeof row[column] === "string"
-                ? BigInt(row[column])
-                : row[column],
-            ),
-          ),
+        async function* csvRows(signal: AbortSignal) {
+          for await (const row of source.rows(signal)) {
+            yield columns.map((column) => {
+              const value = row[column];
+              return integerFields.has(column) && typeof value === "string"
+                ? BigInt(value)
+                : value;
+            });
+          }
+        }
+        await streamDatabaseCsv(
+          database,
+          res,
+          name,
+          columns,
+          csvRows,
+          res.locals.user.id,
+          req.ip,
         );
-        if (req.method !== "HEAD")
-          await auditExport(database, name, res.locals.user.id, req.ip);
-        res
-          .attachment(name + ".csv")
-          .type("text/csv")
-          .send(contents);
       };
     if (report) router.get("/reports/" + name, handle(false));
     router.get(exportPath, handle(true));
@@ -139,7 +117,14 @@ export function createReportRoutes(database: Pool) {
   register(
     "valuation",
     z.strictObject({ as_of: z.iso.date(), category_id: z.uuid().optional() }),
-    [...item, "category_id", "category_name", "on_hand", "value_centavos"],
+    [
+      "row_type",
+      ...item,
+      "category_id",
+      "category_name",
+      "on_hand",
+      "value_centavos",
+    ],
     ({ as_of, category_id }) => reports.valuation(as_of, category_id),
   );
   register(
@@ -172,6 +157,7 @@ export function createReportRoutes(database: Pool) {
     "adjustments",
     dates.refine(ordered, rangeError),
     [
+      "row_type",
       ...item,
       "transaction_id",
       "batch_number",

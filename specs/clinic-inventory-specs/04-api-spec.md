@@ -195,6 +195,8 @@ All reports support `format=json` (default) or `format=csv`. CSV requires export
 | GET | /export/stock.csv | any with export permission | Current stock for all active items |
 | GET | /export/transactions.csv | any with export permission | Same filters as /transactions. Exports all matching rows with a UTF-8 BOM. |
 
+Transaction, item, stock and report CSV downloads share a concurrent export limit. Requests over the limit return `429 RATE_LIMITED`. Downloads that stop making network progress for 30 seconds are closed. A permitted HEAD request validates the filters and returns attachment headers without opening a cursor or recording a download.
+
 Item CSVs use the header returned by the template. The `category` column uses the existing category name and `storage_location` uses the existing location code. Leave barcode, generic name, storage location, and notes empty when they do not apply. Enter the reorder level as a nonnegative integer and the two flags as `true` or `false`.
 
 Send one UTF-8 `.csv` file, up to 5 MB, in the multipart `file` field. A successful item preview returns `{ import_id, valid_rows: [{ row, sku, name }], errors: [{ row, field, message }] }`. Row numbers refer to the first physical line of each CSV record, including the header as line 1. Commit with `{ exclude_invalid: boolean }`. If the preview has errors, commit requires `exclude_invalid: true`. A successful commit returns `{ imported }`.

@@ -98,6 +98,22 @@ test("staff open stock alerts and open an exact item from global search on a pho
       json: { data: [alert], meta: { page: 1, page_size: 25, total: 1 } },
     }),
   );
+  await page.route("**/api/v1/categories?*", (route) =>
+    route.fulfill({
+      json: {
+        data: [{ id: "supplies", name: "Supplies" }],
+        meta: { page: 1, page_size: 100, total: 1 },
+      },
+    }),
+  );
+  await page.route("**/api/v1/storage-locations?*", (route) =>
+    route.fulfill({
+      json: {
+        data: [{ id: "storeroom", name: "Main storeroom" }],
+        meta: { page: 1, page_size: 100, total: 1 },
+      },
+    }),
+  );
   await page.route("**/api/v1/stock?*", (route) =>
     route.fulfill({
       json: {
@@ -325,6 +341,13 @@ test("staff review a delivery before saving and can reopen the receipt", async (
   await expect(
     page.getByRole("button", { name: "Print receipt" }),
   ).toBeHidden();
+  await expect(page.getByRole("cell", { name: "Gloves" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "G-1" })).toBeVisible();
+  const pdf = await page.pdf({
+    path: info.outputPath("receipt.pdf"),
+    format: "A4",
+  });
+  expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
 });
 
 test("a manager creates an item and finds it through the catalog", async ({

@@ -1,5 +1,5 @@
-import { encodeCsv } from "./csv-export.js";
 import type { Pool } from "pg";
+import { csvCursorQueryTimeoutMs, queryRows } from "./query-rows.js";
 import {
   checkBalance,
   lockBatch,
@@ -66,7 +66,7 @@ function filterSql(filters: Filters) {
   };
 }
 
-const csvColumns = [
+export const transactionCsvColumns = [
   "id",
   "occurred_at",
   "txn_type",
@@ -93,13 +93,15 @@ export function createTransactions(database: Pool) {
       const { args, where } = filterSql(filters);
       const { rows } = await database.query(
         `WITH selected AS MATERIALIZED (
-           SELECT t.* FROM transactions t ${where} ${sort}
+           SELECT t.id,t.occurred_at FROM transactions t ${where} ${sort}
            LIMIT $${args.length + 1} OFFSET $${args.length + 2}
          ), totals AS (
            SELECT count(*)::int AS total FROM transactions t ${where}
          )
          SELECT page.*, totals.total FROM totals
-         LEFT JOIN LATERAL (SELECT ${fields} FROM selected t ${detailJoins}) page ON true
+         LEFT JOIN LATERAL (
+           SELECT ${fields} FROM selected JOIN transactions t ON t.id=selected.id ${detailJoins}
+         ) page ON true
          ORDER BY page.occurred_at DESC, page.id DESC`,
         [...args, pageSize, (page - 1) * pageSize],
       );
@@ -145,22 +147,25 @@ export function createTransactions(database: Pool) {
       );
       return rows[0];
     },
-    async csv(filters: Filters) {
+    async *csvRows(filters: Filters, signal: AbortSignal) {
       const { args, where } = filterSql(filters);
-      const { rows } = await database.query(
-        `SELECT ${fields} ${joins} ${where} ${sort}`,
+      const rows = queryRows(
+        database,
+        `SELECT t.id,t.occurred_at,t.txn_type,t.item_id,i.sku,i.name AS item_name,
+          t.batch_id,b.batch_number,t.qty_change,t.unit_cost_centavos,t.destination,
+          t.reason,t.reference,t.performed_by,u.full_name AS performed_by_name,
+          t.receipt_id,t.approval_id,t.related_txn_id,reversal.id AS reversal_id
+          ${joins} ${where} ${sort}`,
         args,
+        { signal, queryTimeoutMs: csvCursorQueryTimeoutMs },
       );
-      return encodeCsv(
-        csvColumns,
-        rows.map((row) =>
-          csvColumns.map((column) =>
-            column === "unit_cost_centavos"
-              ? BigInt(row.unit_cost_centavos_exact)
-              : row[column],
-          ),
-        ),
-      );
+      for await (const row of rows) {
+        yield transactionCsvColumns.map((column) =>
+          column === "unit_cost_centavos"
+            ? BigInt(row.unit_cost_centavos)
+            : row[column],
+        );
+      }
     },
     async reverse(id: string, reason: string, actorId: string, ip?: string) {
       return transaction(database, async (connection) => {

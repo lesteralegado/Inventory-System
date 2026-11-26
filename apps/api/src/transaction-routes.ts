@@ -1,10 +1,14 @@
-import { auditExport } from "./csv-export.js";
+import { streamCsv, streamDatabaseCsv } from "./csv-export.js";
 import { auditAccess } from "./access-audit.js";
 import { Router, type Response } from "express";
 import type { Pool } from "pg";
 import { z } from "zod";
 import { MovementError } from "./stock-movements.js";
-import { createTransactions, transactionTypes } from "./transactions.js";
+import {
+  createTransactions,
+  transactionCsvColumns,
+  transactionTypes,
+} from "./transactions.js";
 
 const date = z
   .union([z.iso.date(), z.iso.datetime({ offset: true })])
@@ -79,10 +83,19 @@ export function createTransactionRoutes(database: Pool) {
   router.get("/export/transactions.csv", async (req, res) => {
     requirePermission(res, "export");
     const filters = parse(historyQuery, req.query);
-    const csv = await transactions.csv(filters);
-    if (req.method !== "HEAD")
-      await auditExport(database, "transactions", res.locals.user.id, req.ip);
-    res.attachment("transactions.csv").type("text/csv").send(csv);
+    if (req.method === "HEAD") {
+      await streamCsv(res, "transactions", transactionCsvColumns);
+      return;
+    }
+    await streamDatabaseCsv(
+      database,
+      res,
+      "transactions",
+      transactionCsvColumns,
+      (signal) => transactions.csvRows(filters, signal),
+      res.locals.user.id,
+      req.ip,
+    );
   });
   router.use(
     (
