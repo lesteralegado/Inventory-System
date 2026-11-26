@@ -16,3 +16,4 @@ Evidence: [Pilot QA audit](../../../docs/qa/QA-REPORT-2026-11-25.md).
 ## Progress
 
 - The maintainer's Render Deploys entry confirms PR #10 merge commit `90589c6` auto-deployed in 28.5 seconds and uses the test-only Supabase database. Render lists `cc92424` as the previous deployment. The [matching CI run](https://github.com/lesteralegado/Inventory-System/actions/runs/45605692492) verified and published the image. HTTP health and seven passive HTTPS checks passed. Authenticated staging acceptance and a rollback rehearsal still need evidence.
+- The API entry point currently starts the HTTP listener without a shutdown handler. The drain criterion remains open until the server stops accepting requests, drains in-flight work, and closes the PostgreSQL pool within the release timeout.

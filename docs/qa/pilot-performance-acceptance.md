@@ -21,7 +21,30 @@ The build-plan fixture contained 500 items, 3,000 batches, and 100,000 transacti
 | Stock, page 19 / 399 | 1588.2 | 1425.7 |
 | Transactions, page 3,999 / 7,999 | 1934.7 | 2037.9 |
 
-The 100,000-transaction run had one HTTP 500 each for the near-expiry alert and deep stock cases. The application reported database connection timeouts. These two p95 results use 19 successful observations each. All 240 requests completed on the larger fixture. The larger run followed the narrow history page query change. The local environment exhibited stalls across even selective lookups, so the HTTP record cannot isolate query execution costs. Stock filtered to a single location was the only case below the architecture's 300 ms target on the larger fixture. The list acceptance gate remains open.
+The 100,000-transaction run had one HTTP 500 each for the near-expiry alert and deep stock cases. The application reported database connection timeouts. These two p95 results use 19 successful observations each. All 240 requests completed on the larger fixture. The larger run followed the narrow history page query change. The local environment exhibited stalls across even selective lookups, so the HTTP record cannot isolate query execution costs. Stock filtered to a single location was the only case below the architecture's 300 ms target in the initial larger run.
+
+The build-plan fixture repeat on `61cf72f` completed all 240 requests. Seven cases came in below 300 ms p95. The five slower cases were batches at 347.9 ms, transactions at 300.3 ms, near-expiry alerts at 303.6 ms, deep stock at 458.1 ms and deep transactions at 455.5 ms.
+
+### Larger fixture repeat
+
+On 2026-11-26, the production image built from `970c576` passed all 240 HTTP list requests against a fresh 10,000-item, 12,000-batch, 200,000-transaction fixture. The same four-session harness put all 12 p95 measurements below 300 ms. The test ran on local Docker, so staging latency remains unmeasured.
+
+The integrated image at `61cf72f` completed all 240 requests on a new standard fixture. Four cases stayed below 300 ms p95 and eight exceeded it. The earlier passing result and the integrated repeat show that the list latency target still needs repeatable evidence.
+
+| Endpoint or filter | `970c576` p95 (ms) | `61cf72f` p95 (ms) |
+| --- | ---: | ---: |
+| Items, first page | 126.5 | 243.1 |
+| Stock, first page | 125.5 | 250.9 |
+| Stock batches, first page | 232.2 | 343.5 |
+| Alerts, first page | 223.4 | 378.7 |
+| Transactions, first page | 129.8 | 340.6 |
+| Items, exact fixture SKU search | 141.9 | 341.8 |
+| Stock, one location | 91.0 | 247.4 |
+| Stock batches, expiry within seven days | 243.9 | 339.0 |
+| Alerts, near expiry | 260.0 | 346.7 |
+| Transactions, one item and ISSUE | 84.6 | 193.0 |
+| Stock, page 399 | 140.7 | 324.2 |
+| Transactions, page 7,999 | 180.0 | 321.5 |
 
 ### Representative PostgreSQL plans
 
@@ -41,9 +64,23 @@ Three simultaneous transaction CSV GETs on the larger fixture each delivered all
 | Usage by item | 10,000 | 456 |
 | Expiry within 365 days | 12,000 | 625 |
 
-Valuation aggregated batches that needed no historical replay in PostgreSQL and returned a fixture total of 250,402,600 centavos. Report CSVs stream encoded rows and retain their report result arrays in the service. The JSON limits and adjustments at large cardinality remain unmeasured. Release-scale measurements on the intended deployment hardware remain open.
+Valuation aggregated batches that needed no historical replay in PostgreSQL and returned a fixture total of 250,402,600 centavos. At that point the report CSV service still retained its result arrays while sending encoded rows. Release-scale measurements on the intended deployment hardware remain open.
 
 The 28 API tests passed with PostgreSQL, including the history, valuation, transaction CSV formula, and attachment assertions.
+
+The 2026-11-26 repeat on `970c576` encountered a connection termination after 3.7 MB during one of three simultaneous transaction downloads. A separate run reproduced the interruption with a four-second database pause. The export cursor was sharing the interactive query deadline of two seconds. Commit `ae6c71c` gives cursor commands 15 seconds and shares the three-download limit across transaction, stock, item and report CSVs. The paused download then completed all 200,000 rows. CSV streaming retains at most one cursor page and the HTTP stream buffers at a time, plus one subtotal per category for valuation summary ordering. Adjustment summaries run in PostgreSQL against the same snapshot as the detail rows.
+
+### Integrated export rehearsal
+
+On 2026-11-26 the production image from `61cf72f` ran against a fresh 200,000-transaction fixture that included 50,000 adjustments. It served the web bundle and passed database health checks under the restricted role. All three concurrent transaction CSVs delivered 200,000 rows and 53,794,411 bytes each. First chunks took 97–149 ms and full responses took 6.83–8.17 seconds. The adjustment CSV delivered 50,000 detail rows and two reason summaries in 1.09 seconds. Both export types passed the BOM, formula-escaping and chunked-transfer checks. PostgreSQL recorded exactly three transaction exports and one adjustment export. The API's peak resident memory increased from 114,844 KiB after health to 215,100 KiB after the list and export workloads. The measured peak covers the full process, including interactive JSON reports.
+
+| Authenticated JSON report | Rows | HTTP time (ms) |
+| --- | ---: | ---: |
+| Valuation | 10,000 | 332 |
+| Usage by item | 10,000 | 163 |
+| Expiry within 365 days | 12,000 | 222 |
+
+The 29 PostgreSQL API tests passed on the combined cursor changes. Report tests check historical valuation, row order, formula-safe adjustment data, reason totals, permissions, audit records and shared export capacity. The adjusted fixture also completed all 240 list requests, with 2 of 12 cases below 300 ms p95 and the remaining cases at 307.8–525.7 ms. These results use a different transaction mix than the standard list fixture. Staging latency remains unmeasured.
 
 ## Web assets
 
