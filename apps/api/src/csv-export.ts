@@ -44,7 +44,9 @@ export async function streamCsv(
   name: string,
   columns: readonly string[],
   rows?: AsyncIterable<unknown[]> | Iterable<unknown[]>,
+  beforeSend?: () => Promise<void>,
 ) {
+  if (response.destroyed) return;
   if (!rows) {
     response
       .attachment(name + ".csv")
@@ -55,6 +57,9 @@ export async function streamCsv(
   const chunks = csvChunks(rows);
   try {
     const first = await chunks.next();
+    if (response.destroyed) return;
+    await beforeSend?.();
+    if (response.destroyed) return;
     async function* contents() {
       yield csvHeader(columns);
       if (!first.done) yield first.value;

@@ -113,8 +113,9 @@ export function createReportRoutes(database: Pool) {
             for (const row of result.groups) yield cells(row, "reason_total");
           }
         }
-        await auditExport(database, name, res.locals.user.id, req.ip);
-        await streamCsv(res, name, exportColumns, csvRows());
+        await streamCsv(res, name, exportColumns, csvRows(), () =>
+          auditExport(database, name, res.locals.user.id, req.ip),
+        );
       };
     if (report) router.get("/reports/" + name, handle(false));
     router.get(exportPath, handle(true));

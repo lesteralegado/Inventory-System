@@ -11,11 +11,11 @@ type Ledger = {
   item_name: string;
   category_id: string;
   category_name: string;
-  txn_type: string;
   qty_change: number | string;
-  unit_cost_centavos: string;
-  current_cost: string | null;
-};
+} & (
+  | { txn_type: string; unit_cost_centavos: string; current_cost: null }
+  | { txn_type: null; unit_cost_centavos: null; current_cost: string }
+);
 function totals<T extends object>(
   map: Map<string, T & { qty: bigint; value: bigint }>,
   key: string,

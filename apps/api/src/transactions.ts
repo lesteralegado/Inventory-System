@@ -147,7 +147,7 @@ export function createTransactions(database: Pool) {
       );
       return rows[0];
     },
-    async *csvRows(filters: Filters) {
+    async *csvRows(filters: Filters, signal: AbortSignal) {
       const { args, where } = filterSql(filters);
       const rows = queryRows(
         database,
@@ -157,6 +157,7 @@ export function createTransactions(database: Pool) {
           t.receipt_id,t.approval_id,t.related_txn_id,reversal.id AS reversal_id
           ${joins} ${where} ${sort}`,
         args,
+        signal,
       );
       for await (const row of rows) {
         yield transactionCsvColumns.map((column) =>

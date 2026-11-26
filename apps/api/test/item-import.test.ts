@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import { initializeTestSchema } from "./postgres-fixtures.js";
 
@@ -17,11 +17,11 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
     connectionString: databaseUrl,
     options: "-c search_path=" + schema + " -c role=inventory_app",
   });
-  const testApp = () =>
+  const testApp = (pool = applicationDatabase) =>
     createApp({
       checkDatabase: async () => true,
       auth: {
-        database: applicationDatabase,
+        database: pool,
         secret: randomUUID(),
         secure: false,
       },
@@ -49,6 +49,66 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
       await database.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
     } finally {
       await database.end();
+    }
+  });
+
+  it("keeps transaction export capacity available for other requests while prefetch waits", async () => {
+    const exportPool = new pg.Pool({
+      connectionString: databaseUrl,
+      options: "-c search_path=" + schema + " -c role=inventory_app",
+      application_name: schema,
+      max: 2,
+    });
+    const agent = request.agent(testApp(exportPool));
+    const endpoint = "/api/v1/export/transactions.csv";
+    const lock = await database.connect();
+    let exportResponse: Promise<number> | undefined;
+    const exportAudits = async () =>
+      (
+        await database.query(
+          "SELECT count(*)::int AS count FROM audit_log WHERE action='EXPORT' AND entity_id='transactions'",
+        )
+      ).rows[0].count;
+    try {
+      await agent
+        .post("/api/v1/auth/login")
+        .send({ email: "import@example.test", password })
+        .expect(200);
+      const auditCount = await exportAudits();
+      await lock.query("BEGIN");
+      try {
+        await lock.query("LOCK TABLE transactions IN ACCESS EXCLUSIVE MODE");
+        exportResponse = agent.get(endpoint).then(
+          ({ status }) => status,
+          () => 0,
+        );
+        await vi.waitFor(async () => {
+          const waiting = await database.query(
+            "SELECT 1 FROM pg_stat_activity WHERE application_name=$1 AND wait_event_type='Lock'",
+            [schema],
+          );
+          expect(waiting.rowCount).toBe(1);
+        });
+        expect(await exportAudits()).toBe(auditCount);
+        await agent
+          .head(endpoint)
+          .expect(200)
+          .expect("Content-Type", /text\/csv/);
+        await agent
+          .get(endpoint)
+          .timeout({ deadline: 2000 })
+          .expect(429)
+          .expect(({ body }) => expect(body.error.code).toBe("RATE_LIMITED"));
+        await agent.get("/api/v1/auth/me").expect(200);
+      } finally {
+        await lock.query("ROLLBACK");
+      }
+      expect(await exportResponse).toBe(200);
+      expect(await exportAudits()).toBe(auditCount + 1);
+    } finally {
+      lock.release();
+      await exportResponse;
+      await exportPool.end();
     }
   });
 
