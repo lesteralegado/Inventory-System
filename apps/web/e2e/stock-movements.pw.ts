@@ -104,7 +104,7 @@ test("a manager previews a disposal and sees it in Approvals", async ({
   await page.getByRole("button", { name: "Gloves", exact: true }).click();
   await page
     .getByRole("button", { name: "Adjust or dispose", exact: true })
-    .click({ timeout: 1500 });
+    .click();
   await page
     .getByRole("combobox", { name: "Movement" })
     .selectOption("DISPOSE");

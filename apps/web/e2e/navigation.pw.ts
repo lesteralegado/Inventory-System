@@ -98,6 +98,22 @@ test("staff open stock alerts and open an exact item from global search on a pho
       json: { data: [alert], meta: { page: 1, page_size: 25, total: 1 } },
     }),
   );
+  await page.route("**/api/v1/categories?*", (route) =>
+    route.fulfill({
+      json: {
+        data: [{ id: "supplies", name: "Supplies" }],
+        meta: { page: 1, page_size: 100, total: 1 },
+      },
+    }),
+  );
+  await page.route("**/api/v1/storage-locations?*", (route) =>
+    route.fulfill({
+      json: {
+        data: [{ id: "storeroom", name: "Main storeroom" }],
+        meta: { page: 1, page_size: 100, total: 1 },
+      },
+    }),
+  );
   await page.route("**/api/v1/stock?*", (route) =>
     route.fulfill({
       json: {
