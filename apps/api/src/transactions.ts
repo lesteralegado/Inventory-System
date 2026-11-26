@@ -1,5 +1,5 @@
 import type { Pool } from "pg";
-import { queryRows } from "./query-rows.js";
+import { csvCursorQueryTimeoutMs, queryRows } from "./query-rows.js";
 import {
   checkBalance,
   lockBatch,
@@ -157,7 +157,7 @@ export function createTransactions(database: Pool) {
           t.receipt_id,t.approval_id,t.related_txn_id,reversal.id AS reversal_id
           ${joins} ${where} ${sort}`,
         args,
-        signal,
+        { signal, queryTimeoutMs: csvCursorQueryTimeoutMs },
       );
       for await (const row of rows) {
         yield transactionCsvColumns.map((column) =>

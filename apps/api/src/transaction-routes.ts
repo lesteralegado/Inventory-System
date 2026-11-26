@@ -1,4 +1,4 @@
-import { auditExport, streamCsv } from "./csv-export.js";
+import { streamCsv, streamDatabaseCsv } from "./csv-export.js";
 import { auditAccess } from "./access-audit.js";
 import { Router, type Response } from "express";
 import type { Pool } from "pg";
@@ -27,8 +27,6 @@ const reverseBody = z.strictObject({
   reason: z.string().trim().min(1).max(1000),
 });
 const emptyQuery = z.strictObject({});
-const maxConcurrentExports = 3;
-const exportIdleTimeoutMs = 30_000;
 function parse<T>(schema: z.ZodType<T>, input: unknown) {
   const result = schema.safeParse(input);
   if (result.success) return result.data;
@@ -50,12 +48,6 @@ function requirePermission(res: Response, permission: string) {
 export function createTransactionRoutes(database: Pool) {
   const router = Router();
   const transactions = createTransactions(database);
-  // Reserve at least half of the pool for auth, audit writes and ordinary requests.
-  const exportLimit = Math.min(
-    maxConcurrentExports,
-    Math.floor((database.options.max ?? 10) / 2),
-  );
-  let activeExports = 0;
   router.get("/transactions", async (req, res) => {
     const { page, page_size, ...filters } = parse(historyQuery, req.query);
     res.json(await transactions.list(filters, page, page_size));
@@ -91,40 +83,19 @@ export function createTransactionRoutes(database: Pool) {
   router.get("/export/transactions.csv", async (req, res) => {
     requirePermission(res, "export");
     const filters = parse(historyQuery, req.query);
-    if (res.destroyed) return;
     if (req.method === "HEAD") {
       await streamCsv(res, "transactions", transactionCsvColumns);
       return;
     }
-    if (activeExports >= exportLimit)
-      throw new MovementError(
-        429,
-        "RATE_LIMITED",
-        "Too many active transaction exports",
-      );
-    activeExports++;
-    const controller = new AbortController();
-    const abort = () => controller.abort();
-    const expire = () => res.destroy();
-    res.once("close", abort);
-    const previousTimeout = res.socket?.timeout ?? 0;
-    res.setTimeout(exportIdleTimeoutMs, expire);
-    try {
-      await streamCsv(
-        res,
-        "transactions",
-        transactionCsvColumns,
-        transactions.csvRows(filters, controller.signal),
-        () => auditExport(database, "transactions", res.locals.user.id, req.ip),
-      );
-    } catch (error) {
-      if (!controller.signal.aborted || res.headersSent) throw error;
-    } finally {
-      res.removeListener("close", abort);
-      res.removeListener("timeout", expire);
-      if (!res.destroyed && !res.writableEnded) res.setTimeout(previousTimeout);
-      activeExports--;
-    }
+    await streamDatabaseCsv(
+      database,
+      res,
+      "transactions",
+      transactionCsvColumns,
+      (signal) => transactions.csvRows(filters, signal),
+      res.locals.user.id,
+      req.ip,
+    );
   });
   router.use(
     (

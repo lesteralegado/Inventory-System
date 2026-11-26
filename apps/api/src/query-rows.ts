@@ -1,10 +1,15 @@
 import type { Pool, QueryResultRow } from "pg";
 
+export const csvCursorQueryTimeoutMs = 15_000;
+
 export async function* queryRows<Row extends QueryResultRow>(
   database: Pool,
   sql: string,
   values: unknown[],
-  signal?: AbortSignal,
+  {
+    signal,
+    queryTimeoutMs,
+  }: { signal?: AbortSignal; queryTimeoutMs?: number } = {},
 ) {
   signal?.throwIfAborted();
   const client = await database.connect();
@@ -14,15 +19,16 @@ export async function* queryRows<Row extends QueryResultRow>(
   }
   const abort = () => client.release(true);
   signal?.addEventListener("abort", abort, { once: true });
+  function query(text: string, values?: unknown[]) {
+    const config = { text, values, query_timeout: queryTimeoutMs };
+    return client.query<Row>(config);
+  }
   try {
-    await client.query("BEGIN READ ONLY");
-    await client.query(
-      "DECLARE export_rows NO SCROLL CURSOR FOR " + sql,
-      values,
-    );
+    await query("BEGIN READ ONLY");
+    await query("DECLARE export_rows NO SCROLL CURSOR FOR " + sql, values);
     for (;;) {
       signal?.throwIfAborted();
-      const { rows } = await client.query<Row>("FETCH 500 FROM export_rows");
+      const { rows } = await query("FETCH 500 FROM export_rows");
       if (!rows.length) break;
       yield* rows;
     }
@@ -30,7 +36,7 @@ export async function* queryRows<Row extends QueryResultRow>(
     let reset = false;
     try {
       if (!signal?.aborted) {
-        await client.query("ROLLBACK");
+        await query("ROLLBACK");
         reset = true;
       }
     } finally {

@@ -52,65 +52,80 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
     }
   });
 
-  it("keeps transaction export capacity available for other requests while prefetch waits", async () => {
-    const exportPool = new pg.Pool({
-      connectionString: databaseUrl,
-      options: "-c search_path=" + schema + " -c role=inventory_app",
-      application_name: schema,
-      max: 2,
-    });
-    const agent = request.agent(testApp(exportPool));
-    const endpoint = "/api/v1/export/transactions.csv";
-    const lock = await database.connect();
-    let exportResponse: Promise<number> | undefined;
-    const exportAudits = async () =>
-      (
-        await database.query(
-          "SELECT count(*)::int AS count FROM audit_log WHERE action='EXPORT' AND entity_id='transactions'",
-        )
-      ).rows[0].count;
-    try {
-      await agent
-        .post("/api/v1/auth/login")
-        .send({ email: "import@example.test", password })
-        .expect(200);
-      const auditCount = await exportAudits();
-      await lock.query("BEGIN");
+  it(
+    "reserves capacity for other requests while an export cursor waits",
+    { timeout: 20_000 },
+    async () => {
+      const interactiveQueryTimeoutMs = 3_000;
+      const exportPool = new pg.Pool({
+        connectionString: databaseUrl,
+        options: "-c search_path=" + schema + " -c role=inventory_app",
+        application_name: schema,
+        max: 2,
+        query_timeout: interactiveQueryTimeoutMs,
+      });
+      const agent = request.agent(testApp(exportPool));
+      const endpoint = "/api/v1/export/transactions.csv";
+      const lock = await database.connect();
+      let exportResponse: Promise<number> | undefined;
+      const exportAudits = async () =>
+        (
+          await database.query(
+            "SELECT count(*)::int AS count FROM audit_log WHERE action='EXPORT' AND entity_id='transactions'",
+          )
+        ).rows[0].count;
       try {
-        await lock.query("LOCK TABLE transactions IN ACCESS EXCLUSIVE MODE");
-        exportResponse = agent.get(endpoint).then(
-          ({ status }) => status,
-          () => 0,
-        );
-        await vi.waitFor(async () => {
-          const waiting = await database.query(
-            "SELECT 1 FROM pg_stat_activity WHERE application_name=$1 AND wait_event_type='Lock'",
-            [schema],
+        await agent
+          .post("/api/v1/auth/login")
+          .send({ email: "import@example.test", password })
+          .expect(200);
+        const auditCount = await exportAudits();
+        await lock.query("BEGIN");
+        try {
+          await lock.query("LOCK TABLE transactions IN ACCESS EXCLUSIVE MODE");
+          exportResponse = agent.get(endpoint).then(
+            ({ status }) => status,
+            () => 0,
           );
-          expect(waiting.rowCount).toBe(1);
-        });
-        expect(await exportAudits()).toBe(auditCount);
-        await agent
-          .head(endpoint)
-          .expect(200)
-          .expect("Content-Type", /text\/csv/);
-        await agent
-          .get(endpoint)
-          .timeout({ deadline: 2000 })
-          .expect(429)
-          .expect(({ body }) => expect(body.error.code).toBe("RATE_LIMITED"));
-        await agent.get("/api/v1/auth/me").expect(200);
+          await vi.waitFor(async () => {
+            const waiting = await database.query(
+              "SELECT 1 FROM pg_stat_activity WHERE application_name=$1 AND wait_event_type='Lock'",
+              [schema],
+            );
+            expect(waiting.rowCount).toBe(1);
+          });
+          expect(await exportAudits()).toBe(auditCount);
+          await agent
+            .head(endpoint)
+            .expect(200)
+            .expect("Content-Type", /text\/csv/);
+          await agent
+            .get(endpoint)
+            .timeout({ deadline: 2000 })
+            .expect(429)
+            .expect(({ body }) => expect(body.error.code).toBe("RATE_LIMITED"));
+          await agent
+            .get("/api/v1/export/stock.csv")
+            .timeout({ deadline: 2000 })
+            .expect(429)
+            .expect(({ body }) => expect(body.error.code).toBe("RATE_LIMITED"));
+          await agent.get("/api/v1/auth/me").expect(200);
+          // The cursor has a separate deadline from ordinary interactive queries.
+          await lock.query("SELECT pg_sleep($1)", [
+            (interactiveQueryTimeoutMs + 100) / 1_000,
+          ]);
+        } finally {
+          await lock.query("ROLLBACK");
+        }
+        expect(await exportResponse).toBe(200);
+        expect(await exportAudits()).toBe(auditCount + 1);
       } finally {
-        await lock.query("ROLLBACK");
+        lock.release();
+        await exportResponse;
+        await exportPool.end();
       }
-      expect(await exportResponse).toBe(200);
-      expect(await exportAudits()).toBe(auditCount + 1);
-    } finally {
-      lock.release();
-      await exportResponse;
-      await exportPool.end();
-    }
-  });
+    },
+  );
 
   it("restricts the template and rejects oversized or non-CSV uploads", async () => {
     const importApp = testApp();
@@ -1009,11 +1024,18 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
     const {
       rows: [item],
     } = await database.query(
-      "INSERT INTO items (sku,name,category_id,unit) SELECT 'REPORT-01','Gamot ni Peña',id,'piece' FROM categories WHERE name='Medicines' RETURNING id,category_id",
+      "WITH category AS (INSERT INTO categories (name) VALUES ('Report fixture') RETURNING id) INSERT INTO items (sku,name,category_id,unit) SELECT 'REPORT-01','Gamot ni Peña',id,'piece' FROM category RETURNING id,category_id",
     );
-    for (const [received_on, unit_cost_centavos] of [
-      ["2025-01-01", 100],
-      ["2025-01-03", 300],
+    for (const [
+      received_on,
+      unit_cost_centavos,
+      batch_number,
+      quantity,
+      expiry_date,
+    ] of [
+      ["2025-01-01", 100, "REPORT", 10, "2099-01-01"],
+      ["2025-01-03", 300, "REPORT", 10, "2099-01-01"],
+      ["2025-01-02", 50, "REPORT-SECOND", 3, "2099-01-02"],
     ]) {
       await agent
         .post("/api/v1/receipts")
@@ -1023,9 +1045,9 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
           lines: [
             {
               item_id: item!.id,
-              batch_number: "REPORT",
-              expiry_date: "2099-01-01",
-              quantity: 10,
+              batch_number,
+              expiry_date,
+              quantity,
               unit_cost_centavos,
             },
           ],
@@ -1038,8 +1060,8 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
     expect(early.body.data).toContainEqual(
       expect.objectContaining({
         sku: "REPORT-01",
-        on_hand: "10",
-        value_centavos: "1000",
+        on_hand: "13",
+        value_centavos: "1150",
       }),
     );
     const later = await agent
@@ -1049,8 +1071,8 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
     expect(later.body.data).toContainEqual(
       expect.objectContaining({
         sku: "REPORT-01",
-        on_hand: "20",
-        value_centavos: "4000",
+        on_hand: "23",
+        value_centavos: "4150",
       }),
     );
     await agent
@@ -1097,8 +1119,8 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
     expect(latest.body.data).toContainEqual(
       expect.objectContaining({
         sku: "REPORT-01",
-        on_hand: "26",
-        value_centavos: "6500",
+        on_hand: "29",
+        value_centavos: "6650",
       }),
     );
     await agent
@@ -1118,24 +1140,35 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
           }),
         ),
       );
-    const batch = await database.query(
-      "SELECT id FROM batches WHERE item_id=$1 AND batch_number='REPORT'",
+    await database.query(
+      `INSERT INTO transactions (txn_type,item_id,batch_id,qty_change,unit_cost_centavos,reason,performed_by,occurred_at)
+       SELECT 'ADJUST',b.item_id,b.id,c.qty,b.weighted_average_cost_centavos,'=count correction',u.id,
+         '2026-01-01T00:00:00Z'::timestamptz + c.position * interval '1 second'
+       FROM batches b CROSS JOIN users u CROSS JOIN (VALUES (-2,0),(1,1)) c(qty,position)
+       WHERE b.item_id=$1 AND b.batch_number='REPORT' AND u.email='import@example.test'`,
       [item!.id],
     );
-    await agent
-      .post("/api/v1/adjustments")
-      .set("X-CSRF-Token", csrf)
-      .send({
-        batch_id: batch.rows[0]!.id,
-        qty_change: 1,
-        reason: "count correction",
-      })
-      .expect(201);
     const adjustments = await agent
       .get("/api/v1/reports/adjustments")
       .query({ from: "2025-01-01", to: "2099-01-01", format: "csv" })
       .expect(200);
-    expect(adjustments.text).toContain('"reason_total"');
+    const adjustmentRows = adjustments.text.trimEnd().split("\r\n");
+    expect(adjustmentRows[0]).toBe(
+      "\uFEFFrow_type,item_id,sku,item_name,transaction_id,batch_number,txn_type,reason,qty_change,value_change_centavos,occurred_at,performed_by_name,approval_id",
+    );
+    const corrections = adjustmentRows.filter((row) =>
+      row.includes(`"'=count correction"`),
+    );
+    expect(corrections).toHaveLength(3);
+    expect(corrections[0]).toMatch(
+      /^"transaction",.*"'=count correction",1,250,"2026-01-01T00:00:01.000Z"/,
+    );
+    expect(corrections[1]).toContain(
+      `"'=count correction",-2,-500,"2026-01-01T00:00:00.000Z"`,
+    );
+    expect(corrections[2]).toBe(
+      `"reason_total",,,,,,,"'=count correction",-1,-250,,,`,
+    );
     await agent.head("/api/v1/export/stock.csv").expect(200);
     for (const endpoint of [
       "items",
@@ -1162,8 +1195,11 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
         expect(response.text).toContain("Gamot ni Peña");
       }
       if (endpoint === "reports/valuation") {
-        expect(response.text).toContain('"category_total"');
-        expect(response.text).toContain('"grand_total"');
+        const valuationRows = response.text.trimEnd().split("\r\n");
+        expect(valuationRows[1]).toContain('"Gamot ni Peña"');
+        expect(valuationRows[1]).toMatch(/,23,4450$/);
+        expect(valuationRows.at(-2)).toMatch(/^"category_total",.*?,23,4450$/);
+        expect(valuationRows.at(-1)).toBe('"grand_total",,,,,,,4450');
       }
     }
     const staff = request.agent(reportApp);

@@ -2,7 +2,7 @@ import { Router, type Request, type Response } from "express";
 import type { Pool } from "pg";
 import { z } from "zod";
 import { auditAccess } from "./access-audit.js";
-import { auditExport, streamCsv } from "./csv-export.js";
+import { streamCsv, streamDatabaseCsv } from "./csv-export.js";
 import { itemCsvColumns } from "./item-import.js";
 import { createReports } from "./reports.js";
 import { MovementError } from "./stock-movements.js";
@@ -27,12 +27,10 @@ export function createReportRoutes(database: Pool) {
     name: string,
     schema: z.ZodType<T>,
     columns: readonly string[],
-    query: (filters: T) => Promise<{
-      data: Record<string, unknown>[];
-      categories?: Record<string, unknown>[];
-      groups?: Record<string, unknown>[];
-      total_value_centavos?: string;
-    }>,
+    query: (filters: T) => {
+      json: () => Promise<unknown>;
+      rows: (signal: AbortSignal) => AsyncIterable<Record<string, unknown>>;
+    },
     report = true,
   ) {
     const exportPath = "/export/" + (report ? "reports/" : "") + name + ".csv";
@@ -69,8 +67,9 @@ export function createReportRoutes(database: Pool) {
           await streamCsv(res, name, columns);
           return;
         }
-        const result = await query(filters.data);
+        const source = query(filters.data);
         if (!download) {
+          const result = await source.json();
           if (req.method === "GET")
             await auditAccess(
               database,
@@ -82,39 +81,24 @@ export function createReportRoutes(database: Pool) {
           res.json(result);
           return;
         }
-        const exportColumns =
-          result.categories || result.groups
-            ? ["row_type", ...columns]
-            : columns;
-        function* csvRows() {
-          function cells(row: Record<string, unknown>, type?: string) {
-            return exportColumns.map((column) => {
-              const value = column === "row_type" ? type : row[column];
+        async function* csvRows(signal: AbortSignal) {
+          for await (const row of source.rows(signal)) {
+            yield columns.map((column) => {
+              const value = row[column];
               return integerFields.has(column) && typeof value === "string"
                 ? BigInt(value)
                 : value;
             });
           }
-          const type = result.categories
-            ? "item"
-            : result.groups
-              ? "transaction"
-              : undefined;
-          for (const row of result.data) yield cells(row, type);
-          if (result.categories) {
-            for (const row of result.categories)
-              yield cells(row, "category_total");
-            yield cells(
-              { value_centavos: result.total_value_centavos },
-              "grand_total",
-            );
-          }
-          if (result.groups) {
-            for (const row of result.groups) yield cells(row, "reason_total");
-          }
         }
-        await streamCsv(res, name, exportColumns, csvRows(), () =>
-          auditExport(database, name, res.locals.user.id, req.ip),
+        await streamDatabaseCsv(
+          database,
+          res,
+          name,
+          columns,
+          csvRows,
+          res.locals.user.id,
+          req.ip,
         );
       };
     if (report) router.get("/reports/" + name, handle(false));
@@ -133,7 +117,14 @@ export function createReportRoutes(database: Pool) {
   register(
     "valuation",
     z.strictObject({ as_of: z.iso.date(), category_id: z.uuid().optional() }),
-    [...item, "category_id", "category_name", "on_hand", "value_centavos"],
+    [
+      "row_type",
+      ...item,
+      "category_id",
+      "category_name",
+      "on_hand",
+      "value_centavos",
+    ],
     ({ as_of, category_id }) => reports.valuation(as_of, category_id),
   );
   register(
@@ -166,6 +157,7 @@ export function createReportRoutes(database: Pool) {
     "adjustments",
     dates.refine(ordered, rangeError),
     [
+      "row_type",
       ...item,
       "transaction_id",
       "batch_number",
