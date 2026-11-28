@@ -127,7 +127,7 @@ test("a manager reviews opening stock and can open the recorded receipt", async 
     page.getByRole("cell", { name: "OLD", exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole("cell", { name: "2020-01-01", exact: true }),
+    page.getByRole("cell", { name: "Jan 1, 2020", exact: true }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Import 1 opening balance" }).click();
   await expect(page.getByRole("status")).toHaveText(

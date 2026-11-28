@@ -95,33 +95,28 @@ export function AccountSettings({
   onChange: (user: ClinicUser | null) => void;
 }) {
   return (
-    <>
-      <section className="account-panel">
-        <h2>My profile</h2>
-        <ActionForm
-          label="Save profile"
-          action={async (data) => {
-            const updated = await api<Account>(
-              "/auth/me",
-              "PATCH",
-              Object.fromEntries(data),
-            );
-            onChange({ ...user, ...updated });
-          }}
-        >
-          <NameField name={user.full_name} />
-          <EmailField email={user.email} />
-        </ActionForm>
-        <details>
-          <summary>Password</summary>
-          <p>Sign in with your new password after saving it.</p>
-          <PasswordChange onChanged={() => onChange(null)} />
-        </details>
-      </section>
-      {user.permissions.includes("users") && (
-        <UserManagement currentId={user.id} />
-      )}
-    </>
+    <section className="account-panel">
+      <h2>My profile</h2>
+      <ActionForm
+        label="Save profile"
+        action={async (data) => {
+          const updated = await api<Account>(
+            "/auth/me",
+            "PATCH",
+            Object.fromEntries(data),
+          );
+          onChange({ ...user, ...updated });
+        }}
+      >
+        <NameField name={user.full_name} />
+        <EmailField email={user.email} />
+      </ActionForm>
+      <details>
+        <summary>Password</summary>
+        <p>Sign in with your new password after saving it.</p>
+        <PasswordChange onChanged={() => onChange(null)} />
+      </details>
+    </section>
   );
 }
 
@@ -217,9 +212,10 @@ function TemporaryPassword() {
   );
 }
 
-function UserManagement({ currentId }: { currentId: string }) {
+export function UserManagement({ currentId }: { currentId: string }) {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState("");
   useEffect(() => {
     let canceled = false;
@@ -236,7 +232,7 @@ function UserManagement({ currentId }: { currentId: string }) {
     return () => {
       canceled = true;
     };
-  }, []);
+  }, [attempt]);
   function save(account: Account) {
     setAccounts((previous) =>
       [...previous.filter((entry) => entry.id !== account.id), account].sort(
@@ -246,8 +242,22 @@ function UserManagement({ currentId }: { currentId: string }) {
   }
   return (
     <section className="account-panel">
-      <h2>User management</h2>
-      {error && <p role="alert">{error}</p>}
+      <h2>Users</h2>
+      {error && (
+        <div>
+          <p role="alert">{error}</p>
+          <button
+            type="button"
+            onClick={() => {
+              setError("");
+              setLoading(true);
+              setAttempt((count) => count + 1);
+            }}
+          >
+            Retry loading users
+          </button>
+        </div>
+      )}
       <details className="account-create">
         <summary>Add a user</summary>
         <ActionForm
@@ -267,7 +277,9 @@ function UserManagement({ currentId }: { currentId: string }) {
       </details>
       {loading && <p role="status">Loading user accounts…</p>}
       {!loading && !error && accounts.length === 0 && (
-        <p>No user accounts found.</p>
+        <p>
+          No accounts to display. Use Add a user to create a clinic account.
+        </p>
       )}
       {accounts.map((account) => (
         <details key={account.id}>

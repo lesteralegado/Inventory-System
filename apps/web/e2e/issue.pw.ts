@@ -4,9 +4,11 @@ for (const scanner of ["USB", "camera"]) {
   test(`staff select with ${scanner} and confirm the exact FEFO split`, async ({
     page,
   }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
     await page.route("**/api/v1/auth/me", (route) =>
       route.fulfill({
         json: {
+          id: "clerk",
           full_name: "Clinic staff",
           role: "STAFF",
           permissions: ["view", "move"],
@@ -38,6 +40,9 @@ for (const scanner of ["USB", "camera"]) {
     );
     await page.route("**/api/v1/items/gloves/batches", (route) =>
       route.fulfill({ json: [] }),
+    );
+    await page.route("**/api/v1/items/gloves", (route) =>
+      route.fulfill({ json: { ...item, is_active: true, batches: [] } }),
     );
     await page.route(
       "**/api/v1/items/gloves/issue-suggestion?quantity=5",
@@ -84,9 +89,7 @@ for (const scanner of ["USB", "camera"]) {
       });
     });
     await page.goto("/");
-    await page
-      .getByRole("button", { name: "Issue", exact: true })
-      .click({ timeout: 1500 });
+    await page.getByRole("button", { name: "Issue", exact: true }).click();
     if (scanner === "camera") {
       await page.evaluate(
         (qr) => {
@@ -152,9 +155,25 @@ for (const scanner of ["USB", "camera"]) {
       await page.getByLabel("Search by item, SKU or barcode").fill("G-1");
       await page.getByLabel("Search by item, SKU or barcode").press("Enter");
     }
+    await expect(page.getByLabel("Destination or purpose")).toBeFocused();
     await page.getByLabel("Destination or purpose").fill("Treatment room");
     await page.getByLabel("Quantity").fill("5");
     await page.getByLabel("Authorized receiver name").fill("Clinic Nurse");
+    if (scanner === "USB") {
+      await page
+        .getByRole("button", { name: "Dashboard", exact: true })
+        .click();
+      await page.getByRole("button", { name: "Issue", exact: true }).click();
+      const checked = page.waitForRequest("**/api/v1/items/gloves");
+      await page.getByRole("button", { name: "Resume draft" }).click();
+      await checked;
+      await expect(page.getByLabel("Destination or purpose")).toHaveValue(
+        "Treatment room",
+      );
+      await expect(page.getByLabel("Authorized receiver name")).toHaveValue(
+        "Clinic Nurse",
+      );
+    }
     await expect(
       page.getByText("Earliest expiry first: MAR (3), JUL (2)"),
     ).toBeVisible();
@@ -166,8 +185,12 @@ for (const scanner of ["USB", "camera"]) {
       page.getByRole("cell", { name: "JUL", exact: true }),
     ).toBeVisible();
     expect(writes).toBe(0);
+    await expect(page.getByText("Total to issue")).toContainText("5 box");
     await page.getByRole("button", { name: "Confirm issue" }).click();
     await expect(page.getByRole("status")).toContainText("Issued 5 box");
+    await expect(
+      page.getByRole("button", { name: "View transaction 1" }),
+    ).toBeVisible();
     expect(writes).toBe(1);
   });
 }

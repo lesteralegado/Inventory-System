@@ -84,3 +84,44 @@
   padding: 0;
   list-style: none;
 }
+
+.approval-requests li > .movement-actions {
+  inline-size: 100%;
+}
+
+.approval-impact {
+  inline-size: min(100%, 34rem);
+  padding: var(--space-4);
+  background: var(--rail);
+  border-inline-start: 3px solid var(--accent);
+}
+
+.approval-impact h4 {
+  margin: 0;
+}
+
+.approval-impact dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+  gap: var(--space-3);
+  padding-block-end: var(--space-3);
+  border-block-end: 1px solid var(--rule);
+}
+
+.approval-impact dt {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.approval-impact dd {
+  margin: 0;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.movement-outcome {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}

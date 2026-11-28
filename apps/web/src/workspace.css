@@ -416,10 +416,11 @@ body {
 
 .inventory-auth.sign-in {
   justify-items: stretch;
-  grid-template-columns: minmax(0, 27rem);
+  grid-template-columns: minmax(0, 24rem);
   justify-content: center;
-  gap: 1.25rem;
-  padding: clamp(1rem, 5vw, 3rem);
+  align-content: start;
+  gap: 1.5rem;
+  padding: clamp(3rem, 15vh, 9rem) 1.5rem 2rem;
   background: var(--canvas);
 }
 
@@ -438,10 +439,8 @@ body {
 
 .sign-in-panel {
   min-inline-size: 0;
-  padding: clamp(1.25rem, 5vw, 2rem);
-  border: 1px solid var(--rule);
-  border-radius: var(--radius-panel);
-  background: var(--surface);
+  padding-block-start: 1.5rem;
+  border-block-start: 1px solid var(--control-rule);
 }
 
 .sign-in-panel h1 {
@@ -492,8 +491,6 @@ body {
 
 .sign-in-help {
   margin: 1.25rem 0 0;
-  padding-block-start: 1rem;
-  border-block-start: 1px solid var(--rule);
   color: var(--muted);
   font-size: 0.875rem;
 }
@@ -509,8 +506,17 @@ body {
 
 @media (max-width: 36rem) {
   .inventory-auth.sign-in {
-    align-content: start;
-    padding-block-start: clamp(2rem, 10vh, 5rem);
+    padding-block-start: clamp(1.5rem, 6vh, 3rem);
+  }
+}
+@media screen and (max-width: 640px) {
+  .inventory-header:is(
+      [data-view="stock"],
+      [data-view="issue"],
+      [data-view="receive"]
+    )
+    .global-item-search {
+    display: none;
   }
 }
 

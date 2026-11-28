@@ -11,6 +11,11 @@
   gap: 0.75rem;
 }
 
+.transaction-index:not([hidden]) {
+  display: grid;
+  gap: 1rem;
+}
+
 .transaction-heading {
   justify-content: space-between;
 }

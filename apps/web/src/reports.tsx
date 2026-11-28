@@ -1,5 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "./forms.js";
+import {
+  clinicDateInput,
+  formatClinicDate,
+  formatClinicDateTime,
+} from "./clinic-dates.js";
 import "./reports.css";
 
 type Column = readonly [key: string, label: string];
@@ -60,17 +65,6 @@ const definitions = {
   },
 } satisfies Record<string, { label: string; columns: Column[] }>;
 type Report = keyof typeof definitions;
-const dateFormat = new Intl.DateTimeFormat("en-CA", {
-  timeZone: "Asia/Manila",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-});
-const dateTime = new Intl.DateTimeFormat("en-PH", {
-  timeZone: "Asia/Manila",
-  dateStyle: "medium",
-  timeStyle: "short",
-});
 const integer = new Intl.NumberFormat("en-PH");
 
 function cell(key: string, value: Row[string] | undefined) {
@@ -85,7 +79,8 @@ function cell(key: string, value: Row[string] | undefined) {
       String(absolute % 100n).padStart(2, "0")
     );
   }
-  if (key === "occurred_at") return dateTime.format(new Date(value));
+  if (key === "occurred_at") return formatClinicDateTime(value);
+  if (key === "expiry_date") return formatClinicDate(value);
   if (key === "txn_type") return value === "ADJUST" ? "Adjustment" : "Disposal";
   return value;
 }
@@ -170,7 +165,7 @@ function ReportPanel({
   report: Report;
   canExport: boolean;
 }) {
-  const today = dateFormat.format(new Date());
+  const today = clinicDateInput();
   const start = today.slice(0, 7) + "-01";
   const [categories, setCategories] = useState<Category[]>();
   const [categoryError, setCategoryError] = useState(false);
@@ -229,16 +224,16 @@ function ReportPanel({
   const columns = definitions[report].columns.filter(
     ([key]) => key !== "destination" || byDestination,
   );
-  let scope = `From ${filters.get("from")} to ${filters.get("to")}`;
+  let scope = `${formatClinicDate(filters.get("from"))} – ${formatClinicDate(filters.get("to"))}`;
   if (report === "valuation") {
     const selected = categories?.find(
       ({ id }) => id === filters.get("category_id"),
     );
-    scope = `As of ${filters.get("as_of")} / ${selected?.name ?? "All categories"}`;
+    scope = `As of ${formatClinicDate(filters.get("as_of"))} · ${selected?.name ?? "All categories"}`;
   } else if (report === "expiry") {
     scope = `Expiring within ${filters.get("within_days")} days`;
   } else if (report === "usage") {
-    scope += byDestination ? " / By item and destination" : " / By item";
+    scope += byDestination ? " · By item and destination" : " · By item";
   }
 
   return (
@@ -325,9 +320,19 @@ function ReportPanel({
         </p>
       )}
       {error && (
-        <p className="ops-message" role="alert">
+        <div className="ops-message" role="alert">
           {error}
-        </p>
+          {applied && (
+            <button
+              onClick={() => {
+                setError("");
+                setApplied({ ...applied });
+              }}
+            >
+              Retry report
+            </button>
+          )}
+        </div>
       )}
       {result && (
         <section
@@ -335,17 +340,19 @@ function ReportPanel({
           aria-label={definitions[report].label + " results"}
         >
           <header className="ops-section-heading">
-            <h3>{definitions[report].label} results</h3>
+            <div>
+              <h3>{definitions[report].label} results</h3>
+              <p className="ops-muted">{scope}</p>
+            </div>
             <div className="report-actions">
               {canExport && (
                 <a href={"/api/v1/export/reports/" + report + ".csv" + query}>
-                  Export CSV
+                  Export {definitions[report].label.toLowerCase()} CSV
                 </a>
               )}
               <button onClick={() => window.print()}>Print</button>
             </div>
           </header>
-          <p className="ops-muted">{scope}</p>
           {result.total_value_centavos != null && (
             <p>
               Total value{" "}
@@ -360,7 +367,11 @@ function ReportPanel({
                 label={
                   report === "adjustments"
                     ? "Movements by reason"
-                    : "Results by item"
+                    : report === "expiry"
+                      ? "Expiring batches"
+                      : byDestination
+                        ? "Results by item and destination"
+                        : "Results by item"
                 }
                 columns={columns}
                 rows={result.data}
@@ -395,12 +406,6 @@ export default function Reports({ canExport }: { canExport: boolean }) {
     <section className="ops-view reports-view">
       <div className="ops-heading">
         <h2>Reports</h2>
-        {canExport && (
-          <div className="report-actions">
-            <a href="/api/v1/export/items.csv">Catalog CSV</a>
-            <a href="/api/v1/export/stock.csv">Current stock CSV</a>
-          </div>
-        )}
       </div>
       <nav className="report-tabs ledger-tabs" aria-label="Report types">
         {(Object.keys(definitions) as Report[])
@@ -416,6 +421,15 @@ export default function Reports({ canExport }: { canExport: boolean }) {
           ))}
       </nav>
       <ReportPanel key={report} report={report} canExport={canExport} />
+      {canExport && (
+        <details className="report-downloads">
+          <summary>Full inventory downloads</summary>
+          <div className="report-actions">
+            <a href="/api/v1/export/items.csv">Download full catalog CSV</a>
+            <a href="/api/v1/export/stock.csv">Download current stock CSV</a>
+          </div>
+        </details>
+      )}
     </section>
   );
 }

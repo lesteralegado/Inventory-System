@@ -16,6 +16,10 @@ const destinations = {
   approvals: ["Approvals", "M5 3h14v18H5z M8 12l3 3 5-6"],
   import: ["Import items", "M5 3h9l5 5v13H5z M14 3v5h5 M12 10v7m-3-3 3 3 3-3"],
   settings: ["Settings", "M3 7h7m4 0h7 M3 17h11m4 0h3 M10 4v6 M16 14v6"],
+  users: [
+    "Users",
+    "M15 21v-2a5 5 0 0 0-10 0v2 M10 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M20 21v-2a5 5 0 0 0-3-4.6 M16 4a4 4 0 0 1 0 7.8",
+  ],
 } as const;
 
 export type View = keyof typeof destinations | "account";
@@ -70,6 +74,7 @@ export function WorkspaceNavigation({
   ];
   if (user.permissions.includes("adjust")) secondary.push("approvals");
   if (user.permissions.includes("import")) secondary.push("import");
+  if (user.permissions.includes("users")) secondary.push("users");
   if (user.role === "ADMIN") secondary.push("settings");
   function link(key: Destination) {
     const [label, path] = destinations[key];
