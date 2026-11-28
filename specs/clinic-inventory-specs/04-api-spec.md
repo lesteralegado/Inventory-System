@@ -141,8 +141,8 @@ Clients must submit `expected_allocation: [{ batch_id, take }]` for multi-batch 
 |--------|------|------|-------------|
 | POST | /adjustments | ADMIN, MANAGER | Body: `{ batch_id, qty_change, reason, note? }`. Returns `201` with the transaction or `202` with the approval, including its `id` and `status: PENDING`. The same threshold applies to both roles. |
 | POST | /disposals | ADMIN, MANAGER | Body: `{ batch_id, quantity, reason, note? }`. Same approval logic. |
-| GET | /approvals | ADMIN, MANAGER | Query: `status` defaults to PENDING. Returns an array of approvals with requester, item, and batch display fields. |
-| POST | /approvals/:id/approve | ADMIN, MANAGER | Returns `200` with the decided approval and its transaction. Returns `403` for the requester and `409` if already decided or stock cannot cover the movement. |
+| GET | /approvals | ADMIN, MANAGER | Query: `status` defaults to PENDING. Each approval includes requester, item, batch, current batch `on_hand`, item `unit`, and the resulting `transaction_id` when approved. |
+| POST | /approvals/:id/approve | ADMIN, MANAGER | Optional `expected_on_hand` guards the reviewed balance. Returns `200` with the decided approval and its transaction. Returns `403` for the requester and `409` if already decided, the reviewed balance changed, or stock cannot cover the movement. |
 | POST | /approvals/:id/reject | ADMIN, MANAGER | Body: `{ decision_note }` required. Returns `200` with the decided approval. Returns `403` for the requester and `409` if already decided. |
 
 Reversals (correcting a wrong transaction): `POST /transactions/:id/reverse` with body `{ reason }`, ADMIN or MANAGER only. Creates a REVERSAL transaction. Returns `201` with the reversal. A transaction may have only one direct reversal; a reversal may itself be reversed. Returns `409` for an existing direct reversal or a stock-reducing reversal that would make batch on-hand negative.

@@ -177,9 +177,12 @@ export function createMovements(database: Pool) {
     },
     async list(status: Status) {
       const { rows } = await database.query(
-        `SELECT a.*, requester.full_name AS requester_name, i.name AS item_name, i.sku, b.batch_number
+        `SELECT a.*, requester.full_name AS requester_name, i.name AS item_name, i.sku, i.unit, b.batch_number,
+                s.on_hand::float8 AS on_hand, t.id AS transaction_id
          FROM approvals a JOIN users requester ON requester.id=a.requested_by
          JOIN batches b ON b.id=a.batch_id JOIN items i ON i.id=b.item_id
+         JOIN v_batch_stock s ON s.batch_id=b.id
+         LEFT JOIN transactions t ON t.approval_id=a.id
          WHERE a.status=$1 ORDER BY a.requested_at DESC,a.id`,
         [status],
       );
@@ -190,6 +193,7 @@ export function createMovements(database: Pool) {
       id: string,
       decision: "APPROVED" | "REJECTED",
       note?: string,
+      expectedOnHand?: number,
     ) {
       return transaction(database, async (connection) => {
         const {
@@ -215,6 +219,15 @@ export function createMovements(database: Pool) {
         let applied: object | undefined;
         if (decision === "APPROVED") {
           const batch = await lockBatch(connection, approval.batch_id);
+          if (
+            expectedOnHand !== undefined &&
+            batch.onHand !== BigInt(expectedOnHand)
+          )
+            throw new MovementError(
+              409,
+              "CONFLICT",
+              "The batch balance changed. Refresh requests to review the current quantity.",
+            );
           checkBalance(batch.onHand, approval.qty_change);
           applied = await apply(
             connection,

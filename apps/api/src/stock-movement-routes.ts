@@ -92,12 +92,19 @@ export function createStockMovementRoutes(database: Pool) {
   });
   router.post("/approvals/:id/approve", async (req, res) => {
     const id = validated(z.uuid(), req.params.id);
-    validated(z.strictObject({}), req.body ?? {});
+    const { expected_on_hand } = validated(
+      z.strictObject({
+        expected_on_hand: z.number().int().nonnegative().optional(),
+      }),
+      req.body ?? {},
+    );
     res.json(
       await movements.decide(
         { id: res.locals.user.id, ip: req.ip },
         id,
         "APPROVED",
+        undefined,
+        expected_on_hand,
       ),
     );
   });

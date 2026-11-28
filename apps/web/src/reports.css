@@ -10,6 +10,22 @@
   padding-block: 0.8rem;
   border-block: 1px solid var(--rule);
 }
+.report-downloads {
+  border-block-start: 1px solid var(--rule);
+}
+.report-downloads summary,
+.report-downloads a {
+  min-block-size: 44px;
+  align-content: center;
+}
+.report-downloads summary {
+  cursor: pointer;
+  width: fit-content;
+  font-weight: 600;
+}
+.report-results .ops-section-heading {
+  flex-wrap: wrap;
+}
 
 .report-results {
   display: grid;

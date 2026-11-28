@@ -1,6 +1,7 @@
 import { LoadingRows } from "./loading-rows.js";
 import {
   invalidateStockSnapshot,
+  hasStockSnapshot,
   ConnectionBoundary,
   rememberStock,
 } from "./offline.js";
@@ -14,7 +15,13 @@ import {
   type FormEvent,
 } from "react";
 import { createRoot } from "react-dom/client";
-import { AccountSettings, FirstLogin, type ClinicUser } from "./accounts.js";
+import {
+  AccountSettings,
+  FirstLogin,
+  UserManagement,
+  type ClinicUser,
+} from "./accounts.js";
+import { clearMovementDrafts } from "./movement-drafts.js";
 import { GlobalItemSearch } from "./scanner.js";
 import { api, reportConnectionFailure } from "./forms.js";
 import "./operations.css";
@@ -55,14 +62,28 @@ const StockList = lazy(() =>
 );
 type AlertFilter = Parameters<typeof Alerts>[0]["initialType"];
 
+const sessionChangeKey = "clinic-account-changed";
+function notifyAccountChange() {
+  try {
+    localStorage.setItem(sessionChangeKey, crypto.randomUUID());
+  } catch {
+    // Authentication still works when the browser disables storage.
+  }
+}
+
 function Inventory({ reconnected }: { reconnected: boolean }) {
   const [user, setUser] = useState<ClinicUser | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
+  const [sessionAttempt, setSessionAttempt] = useState(0);
+  const [sessionUnavailable, setSessionUnavailable] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
+  const [retrySignIn, setRetrySignIn] = useState(false);
   const [error, setError] = useState("");
   const [clinicName, setClinicName] = useState("");
   const [alertType, setAlertType] = useState<AlertFilter>("");
   const [itemId, setItemId] = useState<string>();
+  const [selectedBatchId, setSelectedBatchId] = useState<string>();
+  const [transactionId, setTransactionId] = useState<string>();
   const [approvalId, setApprovalId] = useState<string>();
   const [stockRevision, setStockRevision] = useState(0);
   const [recentIssueDestinations, setRecentIssueDestinations] = useState<
@@ -99,11 +120,13 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
   useEffect(() => {
     if (!signedIn) return;
     const request = new AbortController();
-    void rememberStock(request.signal).catch(() => {});
+    void rememberStock(request.signal, clinicName).catch(() => {});
     return () => request.abort();
-  }, [signedIn, stockRevision]);
+  }, [signedIn, stockRevision, clinicName]);
   function navigate(next: View) {
     setApprovalId(undefined);
+    setSelectedBatchId(undefined);
+    setTransactionId(undefined);
     if (next !== "receive" && receiptId) showReceipt(null);
     if (next === "alerts") setAlertType("");
     setReceiveChoice(undefined);
@@ -113,12 +136,17 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
     content.current?.focus({ preventScroll: true });
     window.scrollTo(0, 0);
   }
-  function openItem(id: string) {
+  function openTransaction(id: string) {
+    navigate("transactions");
+    setTransactionId(id);
+  }
+  function openItem(id: string, batchId?: string) {
     itemTrigger.current =
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
     setItemId(id);
+    setSelectedBatchId(batchId);
   }
   function closeItem() {
     setItemId(undefined);
@@ -127,9 +155,10 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
       if (trigger?.isConnected && trigger.getClientRects().length) {
         trigger.focus();
       } else {
-        document
-          .querySelector<HTMLElement>(".global-item-search input")
-          ?.focus();
+        const lookup = document.querySelector<HTMLElement>(
+          ".global-item-search input",
+        );
+        (lookup?.getClientRects().length ? lookup : content.current)?.focus();
       }
     });
   }
@@ -147,33 +176,73 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
         if (response.ok) {
           const account = (await response.json()) as ClinicUser;
           if (request.signal.aborted) return;
-          if (account.must_change_password || !account.privacy_acknowledged_at)
+          if (
+            account.must_change_password ||
+            !account.privacy_acknowledged_at
+          ) {
             invalidateStockSnapshot();
+          }
           setUser(account);
         } else if (!request.signal.aborted) {
-          if (response.status === 401 || response.status === 403)
+          if (response.status === 401 || response.status === 403) {
             invalidateStockSnapshot();
-          if (response.status !== 401)
-            setError(
-              "Unable to check your session. Refresh the page to try again.",
-            );
+          } else {
+            setSessionUnavailable(true);
+          }
         }
       })
       .catch((cause: unknown) => {
         if (request.signal.aborted) return;
-        reportConnectionFailure(cause);
-        setError("Unable to connect to Clinic Inventory.");
+        if (!navigator.onLine || hasStockSnapshot())
+          reportConnectionFailure(cause);
+        setSessionUnavailable(true);
       })
       .finally(() => {
         if (!request.signal.aborted) setCheckingSession(false);
       });
     return () => request.abort();
+  }, [sessionAttempt]);
+
+  function retrySession() {
+    setCheckingSession(true);
+    setSessionUnavailable(false);
+    setError("");
+    setSessionAttempt((previous) => previous + 1);
+  }
+  useEffect(() => {
+    function recheckAccount(event: StorageEvent) {
+      if (event.key !== sessionChangeKey) return;
+      clearMovementDrafts();
+      setUser(null);
+      setClinicName("");
+      setRecentIssueDestinations([]);
+      setItemId(undefined);
+      setIssueItem(undefined);
+      setReceiveChoice(undefined);
+      setView("dashboard");
+      showReceipt(null);
+      retrySession();
+    }
+    window.addEventListener("storage", recheckAccount);
+    return () => window.removeEventListener("storage", recheckAccount);
   }, []);
+  function changeAccount(account: ClinicUser | null) {
+    if (!account) {
+      invalidateStockSnapshot();
+      setClinicName("");
+      setRecentIssueDestinations([]);
+      navigate("dashboard");
+      showReceipt(null);
+      notifyAccountChange();
+    }
+    setUser(account);
+  }
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const credentials = new FormData(event.currentTarget);
     setSigningIn(true);
+    setRetrySignIn(false);
     setError("");
     try {
       const response = await fetch("/api/v1/auth/login", {
@@ -185,6 +254,7 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
         }),
       });
       if (!response.ok) {
+        setRetrySignIn(response.status >= 500);
         setError(
           response.status === 423
             ? "Account temporarily locked. Try again in 15 minutes."
@@ -196,9 +266,12 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
         );
         return;
       }
+      const account = (await response.json()) as ClinicUser;
       invalidateStockSnapshot();
-      setUser((await response.json()) as ClinicUser);
+      setUser(account);
+      notifyAccountChange();
     } catch {
+      setRetrySignIn(true);
       setError(
         "Unable to connect to Clinic Inventory. Check your connection and try again.",
       );
@@ -220,12 +293,8 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
       });
       if (!response.ok && response.status !== 401)
         throw new Error("Logout failed");
-      invalidateStockSnapshot();
-      setUser(null);
-      setClinicName("");
-      setRecentIssueDestinations([]);
-      navigate("dashboard");
-      showReceipt(null);
+      changeAccount(null);
+      setRetrySignIn(false);
       setError("");
     } catch {
       setError("Unable to sign out. Try again.");
@@ -248,6 +317,7 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
         </a>
       )}
       <header
+        data-view={itemId ? "detail" : view}
         className={
           signedIn
             ? "inventory-header"
@@ -296,10 +366,18 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
           <div role="status">
             <h1>Checking session…</h1>
           </div>
+        ) : sessionUnavailable ? (
+          <section>
+            <h1>Unable to check your session</h1>
+            <p role="alert">Check your connection and try again.</p>
+            <button className="workspace-primary" onClick={retrySession}>
+              Retry connection
+            </button>
+          </section>
         ) : user ? (
           <>
             {user.must_change_password || !user.privacy_acknowledged_at ? (
-              <FirstLogin user={user} onChange={setUser} />
+              <FirstLogin user={user} onChange={changeAccount} />
             ) : (
               <>
                 <WorkspaceNavigation
@@ -317,6 +395,8 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
                     {itemId ? (
                       <StockDetail
                         id={itemId}
+                        batchId={selectedBatchId}
+                        openTransaction={openTransaction}
                         canAdjust={user.permissions.includes("adjust")}
                         close={closeItem}
                         editable={user.permissions.includes("catalog")}
@@ -348,6 +428,8 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
                       {view === "receive" ? (
                         <Suspense fallback={<LoadingRows label="receiving" />}>
                           <Receiving
+                            userId={user.id}
+                            openTransaction={openTransaction}
                             receiptId={receiptId}
                             onReceipt={(id) => {
                               if (id) setReceiveChoice(undefined);
@@ -360,6 +442,8 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
                       ) : view === "issue" &&
                         user.permissions.includes("move") ? (
                         <IssueStock
+                          userId={user.id}
+                          openTransaction={openTransaction}
                           initialItem={issueItem}
                           destinations={recentIssueDestinations}
                           onDestination={(value) =>
@@ -387,6 +471,8 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
                         />
                       ) : view === "transactions" ? (
                         <Transactions
+                          key={transactionId ?? "history"}
+                          initialTransactionId={transactionId}
                           canReverse={user.permissions.includes("adjust")}
                           canExport={user.permissions.includes("export")}
                           openReceipt={(id) => {
@@ -404,6 +490,7 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
                           key={approvalId ?? "queue"}
                           userId={user.id}
                           approvalId={approvalId}
+                          openTransaction={openTransaction}
                         />
                       ) : view === "stock" ? (
                         <StockList openItem={openItem} />
@@ -412,9 +499,13 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
                       ) : view === "settings" && user.role === "ADMIN" ? (
                         <ClinicSettings onSaved={setClinicName} />
                       ) : view === "account" ? (
-                        <AccountSettings user={user} onChange={setUser} />
+                        <AccountSettings user={user} onChange={changeAccount} />
+                      ) : view === "users" &&
+                        user.permissions.includes("users") ? (
+                        <UserManagement currentId={user.id} />
                       ) : (
                         <Dashboard
+                          openTransaction={openTransaction}
                           openTransactions={() => navigate("transactions")}
                           openItem={openItem}
                           openIssue={
@@ -443,7 +534,12 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
             )}
           </>
         ) : (
-          <SignInForm error={error} signingIn={signingIn} onSubmit={signIn} />
+          <SignInForm
+            error={error}
+            signingIn={signingIn}
+            retry={retrySignIn}
+            onSubmit={signIn}
+          />
         )}
       </main>
     </div>
@@ -453,10 +549,12 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
 function SignInForm({
   error,
   signingIn,
+  retry,
   onSubmit,
 }: {
   error: string;
   signingIn: boolean;
+  retry: boolean;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
   return (
@@ -477,7 +575,7 @@ function SignInForm({
         <label htmlFor="sign-in-password">Password</label>
         <PasswordInput />
         <button className="workspace-primary" disabled={signingIn}>
-          {signingIn ? "Signing in…" : "Sign in"}
+          {signingIn ? "Signing in…" : retry ? "Retry sign-in" : "Sign in"}
         </button>
         <span className="sign-in-status" role="status">
           {signingIn ? "Signing in" : ""}

@@ -1,6 +1,6 @@
 import { LoadingRows } from "./loading-rows.js";
 import { adjustmentReasons, disposalReasons } from "@clinic-inventory/shared";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { ItemDetail } from "./catalog.js";
 import { api } from "./forms.js";
 import "./stock-movements.css";
@@ -27,6 +27,9 @@ interface Approval {
   batch_number: string;
   item_name: string;
   sku: string;
+  unit: string;
+  on_hand: number;
+  transaction_id?: string | null;
 }
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : "Unable to complete the request.";
@@ -260,9 +263,11 @@ export function MovementForm({
 export function Approvals({
   userId,
   approvalId,
+  openTransaction,
 }: {
   userId: string;
   approvalId?: string;
+  openTransaction: (id: string) => void;
 }) {
   const [status, setStatus] = useState<Status>(
     approvalId ? "APPROVED" : "PENDING",
@@ -273,6 +278,13 @@ export function Approvals({
   const [feedback, setFeedback] = useState("");
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(0);
+  const [reviewId, setReviewId] = useState<string>();
+  const [transactionId, setTransactionId] = useState<string>();
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    if (reviewId) reviewHeading.current?.focus();
+  }, [reviewId]);
 
   useEffect(() => {
     let current = true;
@@ -289,7 +301,7 @@ export function Approvals({
   }, [status, retry]);
 
   async function decide(
-    id: string,
+    row: Approval,
     decision: "approve" | "reject",
     note?: string,
   ) {
@@ -298,16 +310,23 @@ export function Approvals({
     setError("");
     setFeedback("");
     try {
-      await api(
-        "/approvals/" + id + "/" + decision,
+      const outcome = await api<{ transaction?: { id: string } }>(
+        "/approvals/" + row.id + "/" + decision,
         "POST",
-        note ? { decision_note: note } : {},
+        decision === "approve"
+          ? { expected_on_hand: row.on_hand }
+          : { decision_note: note },
       );
-      setRows((previous) => previous?.filter((row) => row.id !== id));
+      setRows((previous) => previous?.filter((entry) => entry.id !== row.id));
+      setReviewId(undefined);
+      setTransactionId(outcome.transaction?.id);
       setFeedback(
-        decision === "approve" ? "Request approved." : "Request rejected.",
+        decision === "approve"
+          ? `Request approved. Batch ${row.batch_number} now has ${row.on_hand + row.qty_change} ${row.unit} on hand.`
+          : `Request rejected for batch ${row.batch_number}.`,
       );
     } catch (cause) {
+      setReviewId(undefined);
       setError(errorMessage(cause));
     } finally {
       setBusy(false);
@@ -335,6 +354,8 @@ export function Approvals({
             setLinkedApproval(undefined);
             setError("");
             setFeedback("");
+            setReviewId(undefined);
+            setTransactionId(undefined);
             setStatus(event.target.value as Status);
           }}
         >
@@ -344,9 +365,14 @@ export function Approvals({
         </select>
       </label>
       {feedback && (
-        <p className="ops-message" role="status">
+        <div className="ops-message movement-outcome" role="status">
           {feedback}
-        </p>
+          {transactionId && (
+            <button onClick={() => openTransaction(transactionId)}>
+              View transaction
+            </button>
+          )}
+        </div>
       )}
       {error && (
         <div className="ops-message movement-error">
@@ -354,6 +380,8 @@ export function Approvals({
           <button
             onClick={() => {
               setError("");
+              setRows(undefined);
+              setReviewId(undefined);
               setRetry((value) => value + 1);
             }}
           >
@@ -363,7 +391,13 @@ export function Approvals({
       )}
       {!rows && !error && <LoadingRows label="approvals" />}
       {visibleRows?.length === 0 && (
-        <p className="ops-message">No {status.toLowerCase()} requests.</p>
+        <p className="ops-message">
+          {linkedApproval
+            ? "The linked approval could not be found."
+            : status === "PENDING"
+              ? "No stock movements are waiting for approval."
+              : `No ${status.toLowerCase()} requests.`}
+        </p>
       )}
       {visibleRows && visibleRows.length > 0 && (
         <ul className="approval-requests">
@@ -385,6 +419,11 @@ export function Approvals({
               <p className="ops-muted">Requested by {row.requester_name}</p>
               {row.request_note && <p>Request note: {row.request_note}</p>}
               {row.decision_note && <p>Decision note: {row.decision_note}</p>}
+              {row.transaction_id && (
+                <button onClick={() => openTransaction(row.transaction_id!)}>
+                  View transaction
+                </button>
+              )}
               {status === "PENDING" &&
                 (row.requested_by === userId ? (
                   <p className="ops-muted">
@@ -392,41 +431,108 @@ export function Approvals({
                   </p>
                 ) : (
                   <div className="movement-actions">
-                    <button
-                      className="workspace-primary"
-                      disabled={busy}
-                      onClick={() => void decide(row.id, "approve")}
-                    >
-                      Approve
-                    </button>
-                    <details>
-                      <summary>Reject request</summary>
-                      <form
-                        className="movement-fields"
-                        onSubmit={(event) => {
-                          event.preventDefault();
-                          const note = String(
-                            new FormData(event.currentTarget).get("note") ?? "",
-                          ).trim();
-                          if (!note) {
-                            setError("Enter a decision note.");
-                            return;
-                          }
-                          void decide(row.id, "reject", note);
+                    {reviewId === row.id ? (
+                      <section
+                        className="approval-impact"
+                        aria-label="Stock impact"
+                      >
+                        <h4 tabIndex={-1} ref={reviewHeading}>
+                          Review batch {row.batch_number}
+                        </h4>
+                        <dl>
+                          <div>
+                            <dt>On hand</dt>
+                            <dd>
+                              {row.on_hand} {row.unit}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>Change</dt>
+                            <dd>
+                              {row.qty_change > 0 ? "+" : ""}
+                              {row.qty_change} {row.unit}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>After approval</dt>
+                            <dd>
+                              {row.on_hand + row.qty_change} {row.unit}
+                            </dd>
+                          </div>
+                        </dl>
+                        {row.on_hand + row.qty_change < 0 && (
+                          <p role="alert">
+                            There is too little stock in this batch to approve
+                            the request.
+                          </p>
+                        )}
+                        <div className="movement-actions">
+                          <button
+                            disabled={busy}
+                            onClick={() => {
+                              setReviewId(undefined);
+                              requestAnimationFrame(() =>
+                                document
+                                  .getElementById("review-" + row.id)
+                                  ?.focus(),
+                              );
+                            }}
+                          >
+                            Cancel review
+                          </button>
+                          <button
+                            className="workspace-primary"
+                            disabled={busy || row.on_hand + row.qty_change < 0}
+                            onClick={() => void decide(row, "approve")}
+                          >
+                            Confirm approval
+                          </button>
+                        </div>
+                      </section>
+                    ) : (
+                      <button
+                        className="workspace-primary"
+                        disabled={busy || Boolean(error)}
+                        id={"review-" + row.id}
+                        onClick={() => {
+                          setReviewId(row.id);
+                          setFeedback("");
                         }}
                       >
-                        <label className="ops-field">
-                          Decision note
-                          <textarea
-                            name="note"
-                            maxLength={1000}
-                            required
-                            disabled={busy}
-                          />
-                        </label>
-                        <button disabled={busy}>Reject</button>
-                      </form>
-                    </details>
+                        Review approval
+                      </button>
+                    )}
+                    {reviewId !== row.id && (
+                      <details>
+                        <summary>Reject request</summary>
+                        <form
+                          className="movement-fields"
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            const note = String(
+                              new FormData(event.currentTarget).get("note") ??
+                                "",
+                            ).trim();
+                            if (!note) {
+                              setError("Enter a decision note.");
+                              return;
+                            }
+                            void decide(row, "reject", note);
+                          }}
+                        >
+                          <label className="ops-field">
+                            Decision note
+                            <textarea
+                              name="note"
+                              maxLength={1000}
+                              required
+                              disabled={busy}
+                            />
+                          </label>
+                          <button disabled={busy}>Reject</button>
+                        </form>
+                      </details>
+                    )}
                   </div>
                 ))}
             </li>

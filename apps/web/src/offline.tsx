@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api, ApiError, connectionLost } from "./forms.js";
+import { formatClinicDateTime } from "./clinic-dates.js";
+import { clearMovementDrafts } from "./movement-drafts.js";
 
 const key = "clinic-stock-snapshot";
 const invalidationKey = "clinic-stock-invalidated";
@@ -11,7 +13,17 @@ type Row = {
   unit: string;
   status: string;
 };
-type Snapshot = { updated: number; rows: Row[]; total: number };
+type Snapshot = {
+  updated: number;
+  rows: Row[];
+  total: number;
+  clinicName?: string;
+};
+const stockStatuses: Record<string, string> = {
+  OK: "In stock",
+  LOW: "Low stock",
+  OUT: "Out of stock",
+};
 
 export function clearStockSnapshot() {
   try {
@@ -23,6 +35,7 @@ export function clearStockSnapshot() {
 
 export function invalidateStockSnapshot() {
   clearStockSnapshot();
+  clearMovementDrafts();
   try {
     localStorage.setItem(invalidationKey, crypto.randomUUID());
   } catch {
@@ -38,7 +51,7 @@ function snapshotGeneration() {
   }
 }
 
-export async function rememberStock(signal: AbortSignal) {
+export async function rememberStock(signal: AbortSignal, clinicName: string) {
   const generation = snapshotGeneration();
   const { data, meta } = await api<{ data: Row[]; meta: { total: number } }>(
     "/stock?page=1",
@@ -55,6 +68,7 @@ export async function rememberStock(signal: AbortSignal) {
   });
   if (signal.aborted || generation !== snapshotGeneration()) return;
   const snapshot: Snapshot = {
+    clinicName,
     updated: Date.now(),
     rows: data.map(({ sku, name, on_hand, unit, status }) => ({
       sku,
@@ -85,6 +99,10 @@ function readSnapshot() {
   return undefined;
 }
 
+export function hasStockSnapshot() {
+  return Boolean(readSnapshot());
+}
+
 function OfflineStock() {
   const [snapshot, setSnapshot] = useState(readSnapshot);
   useEffect(() => {
@@ -110,7 +128,7 @@ function OfflineStock() {
       <header className="inventory-header">
         <h1 className="clinic-wordmark">
           <img src="/clinic-192.png" alt="" width="32" height="32" />
-          Clinic Inventory
+          {snapshot?.clinicName || "Clinic Inventory"}
         </h1>
       </header>
       <main className="ops-view offline-stock">
@@ -121,13 +139,8 @@ function OfflineStock() {
         {snapshot ? (
           <>
             <p>
-              Last updated{" "}
-              {new Intl.DateTimeFormat("en-PH", {
-                dateStyle: "medium",
-                timeStyle: "short",
-                timeZone: "Asia/Manila",
-              }).format(snapshot.updated)}
-              . Stock may be out of date.
+              Last updated {formatClinicDateTime(snapshot.updated)}. Stock may
+              be out of date.
             </p>
             {snapshot.total > snapshot.rows.length && (
               <p>
@@ -146,7 +159,9 @@ function OfflineStock() {
                       <strong>
                         {row.on_hand} {row.unit}
                       </strong>
-                      <small>{row.status}</small>
+                      <small>
+                        {stockStatuses[row.status] ?? "Status unavailable"}
+                      </small>
                     </div>
                   </li>
                 ))}
@@ -187,7 +202,10 @@ export function ConnectionBoundary({
       setOnline(false);
     }
     function invalidate(event: StorageEvent) {
-      if (event.key === invalidationKey) clearStockSnapshot();
+      if (event.key === invalidationKey) {
+        clearStockSnapshot();
+        clearMovementDrafts();
+      }
     }
     window.addEventListener("storage", invalidate);
     window.addEventListener(connectionLost, disconnect);

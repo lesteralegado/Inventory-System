@@ -778,11 +778,22 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
       .expect(200);
     expect(queue.body).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ id: pending.body.id }),
+        expect.objectContaining({
+          id: pending.body.id,
+          batch_number: "TEST",
+          on_hand: 103,
+          unit: "piece",
+          transaction_id: null,
+        }),
       ]),
     );
+    await reviewer
+      .post(decision + "/approve")
+      .send({ expected_on_hand: 100 })
+      .expect(409);
+    await balance(103);
     const decisions = await Promise.all([
-      reviewer.post(decision + "/approve").send({}),
+      reviewer.post(decision + "/approve").send({ expected_on_hand: 103 }),
       reviewer.post(decision + "/approve").send({}),
     ]);
     expect(decisions.map(({ status }) => status).sort()).toEqual([200, 409]);
@@ -793,6 +804,17 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
       unit_cost_centavos: 375,
     });
     await balance(78);
+    const history = await reviewer.agent
+      .get("/api/v1/approvals?status=APPROVED")
+      .expect(200);
+    expect(history.body).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: pending.body.id,
+          transaction_id: approved.body.transaction.id,
+        }),
+      ]),
+    );
     await reviewer
       .post(decision + "/approve")
       .send({})

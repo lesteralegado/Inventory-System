@@ -3,14 +3,23 @@ import { useEffect, useRef, useState } from "react";
 import { allReferences, ItemPanel, type ItemDetail } from "./catalog.js";
 import { ActionForm, api } from "./forms.js";
 import { MovementForm } from "./stock-movements.js";
+import {
+  formatClinicDate as date,
+  formatClinicDateTime,
+} from "./clinic-dates.js";
+import { lookupItem, ScanButton } from "./scanner.js";
 
 const alertLabels = {
+  EXPIRED_WITH_STOCK: "Expired with stock",
   OUT: "Out of stock",
   LOW: "Low stock",
   NEAR_EXPIRY: "Near expiry",
-  EXPIRED_WITH_STOCK: "Expired with stock",
 };
-const stockLabels = { OK: "OK", LOW: alertLabels.LOW, OUT: alertLabels.OUT };
+const stockLabels = {
+  OK: "In stock",
+  LOW: alertLabels.LOW,
+  OUT: alertLabels.OUT,
+};
 const movementLabels: Record<string, string> = {
   RECEIVE: "Received",
   ISSUE: "Issued",
@@ -21,7 +30,7 @@ const movementLabels: Record<string, string> = {
 };
 const alertTypes = Object.keys(alertLabels) as AlertType[];
 type AlertType = keyof typeof alertLabels;
-type OpenItem = (id: string) => void;
+type OpenItem = (id: string, batchId?: string) => void;
 type Alert = {
   type: AlertType;
   item_id: string;
@@ -74,15 +83,6 @@ type Page<T> = {
   data: T[];
   meta: { total: number; page_size: number; page: number };
 };
-const dates = new Intl.DateTimeFormat("en-PH", {
-  timeZone: "Asia/Manila",
-  dateStyle: "medium",
-});
-
-function date(value: string | null) {
-  return value ? dates.format(new Date(value)) : "—";
-}
-
 function useData<Path extends string, T>(
   path: Path | null,
   load: (path: Path) => Promise<T>,
@@ -136,7 +136,7 @@ function Wait({
 function Severity({ type }: { type: AlertType | "OK" }) {
   return (
     <span className="ops-status" data-type={type}>
-      {type === "OK" ? "OK" : alertLabels[type]}
+      {type === "OK" ? stockLabels.OK : alertLabels[type]}
     </span>
   );
 }
@@ -157,7 +157,14 @@ function AlertList({
           <div>
             <button
               className="ops-item"
-              onClick={() => openItem(alert.item_id)}
+              aria-label={
+                alert.batch_number
+                  ? `${alert.name}, batch ${alert.batch_number}, ${alertLabels[alert.type]}`
+                  : undefined
+              }
+              onClick={() =>
+                openItem(alert.item_id, alert.batch_id ?? undefined)
+              }
             >
               {alert.name}
             </button>
@@ -179,6 +186,7 @@ function AlertList({
 
 export function Dashboard({
   openTransactions,
+  openTransaction,
   openAlerts,
   openItem,
   openReceive,
@@ -186,6 +194,7 @@ export function Dashboard({
 }: {
   openAlerts: (type: AlertType | "") => void;
   openTransactions: () => void;
+  openTransaction: (id: string) => void;
   openItem: OpenItem;
   openReceive?: () => void;
   openIssue?: () => void;
@@ -214,6 +223,25 @@ export function Dashboard({
       ) : (
         <>
           <div className="dashboard-register">
+            <section className="dashboard-attention">
+              <div className="ops-section-heading">
+                <h3>Needs attention</h3>
+                <button onClick={() => openAlerts("")}>All alerts</button>
+              </div>
+              <AlertList alerts={data.alerts.slice(0, 1)} openItem={openItem} />
+              {data.alerts.length > 1 && (
+                <details className="remaining-alerts">
+                  <summary>
+                    {data.alerts.length - 1} more{" "}
+                    {data.alerts.length === 2 ? "alert" : "alerts"}
+                  </summary>
+                  <AlertList
+                    alerts={data.alerts.slice(1)}
+                    openItem={openItem}
+                  />
+                </details>
+              )}
+            </section>
             <section
               aria-labelledby="stock-alert-summary-title"
               className="dashboard-summary"
@@ -242,13 +270,6 @@ export function Dashboard({
                 ))}
               </div>
             </section>
-            <section className="dashboard-attention">
-              <div className="ops-section-heading">
-                <h3>Needs attention</h3>
-                <button onClick={() => openAlerts("")}>All alerts</button>
-              </div>
-              <AlertList alerts={data.alerts} openItem={openItem} />
-            </section>
           </div>
           <section>
             <div className="ops-section-heading">
@@ -268,11 +289,16 @@ export function Dashboard({
                           {movement.item_name}
                         </a>
                       ) : (
-                        <strong>{movement.item_name}</strong>
+                        <button
+                          className="ops-item"
+                          onClick={() => openTransaction(movement.id)}
+                        >
+                          {movement.item_name}
+                        </button>
                       )}
                       <span className="ops-muted">
                         {movement.performed_by_name} ·{" "}
-                        {date(movement.occurred_at)}
+                        {formatClinicDateTime(movement.occurred_at)}
                       </span>
                     </div>
                     <div className="ops-list-status">
@@ -367,6 +393,13 @@ export function Alerts({
 
 export function StockList({ openItem }: { openItem: OpenItem }) {
   const [filter, setFilter] = useState("");
+  const [expanded, setExpanded] = useState(false);
+  const [scanError, setScanError] = useState("");
+  const [scanning, setScanning] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
+  const appliedCount = [...new URLSearchParams(filter).keys()].filter(
+    (key) => key !== "q",
+  ).length;
   const [page, setPage] = useState(1);
   const categories = useData("/categories", allReferences);
   const locations = useData("/storage-locations", allReferences);
@@ -374,11 +407,33 @@ export function StockList({ openItem }: { openItem: OpenItem }) {
     `/stock?page=${page}${filter && "&" + filter}`,
     api<Page<StockRow>>,
   );
+  function clearFilters() {
+    form.current?.reset();
+    setFilter("");
+    setPage(1);
+  }
+  async function scan(code: string) {
+    setScanning(true);
+    setScanError("");
+    try {
+      const item = await lookupItem<{ id: string }>(code);
+      openItem(item.id);
+    } catch (error) {
+      setScanError(
+        error instanceof Error
+          ? error.message
+          : "Unable to look up the scanned item. Enter the code to search.",
+      );
+    } finally {
+      setScanning(false);
+    }
+  }
   return (
-    <section className="ops-view">
+    <section className="ops-view stock-view">
       <h2>Stock</h2>
       <form
-        className="ops-filters"
+        className="ops-filters stock-filters"
+        ref={form}
         onSubmit={(event) => {
           event.preventDefault();
           const query = new URLSearchParams();
@@ -386,47 +441,74 @@ export function StockList({ openItem }: { openItem: OpenItem }) {
             if (value) query.set(key, String(value));
           setPage(1);
           setFilter(query.toString());
+          setScanError("");
         }}
       >
         <label className="ops-field">
           Search by item, SKU or barcode
           <input type="search" name="q" maxLength={200} />
         </label>
-        <label className="ops-field">
-          Stock status
-          <select name="status">
-            <option value="">All statuses</option>
-            {Object.entries(stockLabels).map(([key, label]) => (
-              <option value={key} key={key}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="ops-field">
-          Category
-          <select name="category_id">
-            <option value="">All categories</option>
-            {categories.data?.map((entry) => (
-              <option value={entry.id} key={entry.id}>
-                {entry.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="ops-field">
-          Location
-          <select name="storage_location_id">
-            <option value="">All locations</option>
-            {locations.data?.map((entry) => (
-              <option value={entry.id} key={entry.id}>
-                {entry.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button className="workspace-primary">Apply filters</button>
+        <div className="stock-mobile-tools">
+          <ScanButton disabled={scanning} onCode={(code) => void scan(code)} />
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-controls="stock-filter-options"
+            onClick={() => setExpanded(!expanded)}
+          >
+            Filters{appliedCount ? ` (${appliedCount})` : ""}
+          </button>
+        </div>
+        <div
+          className="stock-filter-options"
+          id="stock-filter-options"
+          data-expanded={expanded}
+        >
+          <label className="ops-field">
+            Stock status
+            <select name="status">
+              <option value="">All statuses</option>
+              {Object.entries(stockLabels).map(([key, label]) => (
+                <option value={key} key={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="ops-field">
+            Category
+            <select name="category_id">
+              <option value="">All categories</option>
+              {categories.data?.map((entry) => (
+                <option value={entry.id} key={entry.id}>
+                  {entry.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="ops-field">
+            Location
+            <select name="storage_location_id">
+              <option value="">All locations</option>
+              {locations.data?.map((entry) => (
+                <option value={entry.id} key={entry.id}>
+                  {entry.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <button className="workspace-primary">
+          <span className="stock-apply-label">Apply filters</span>
+          <span className="stock-search-label">Search</span>
+        </button>
+        {filter && (
+          <button type="button" onClick={clearFilters}>
+            Clear filters
+          </button>
+        )}
       </form>
+      {scanError && <p role="alert">{scanError}</p>}
       {(categories.failed || locations.failed) && (
         <p role="alert">
           Some filter options could not load.{" "}
@@ -544,7 +626,11 @@ export function StockList({ openItem }: { openItem: OpenItem }) {
               </table>
             </div>
           ) : (
-            <p className="ops-message">No items match these filters.</p>
+            <p className="ops-message">
+              {filter
+                ? "No items match these filters. Clear filters to see all stock."
+                : "No active stock items yet."}
+            </p>
           )}
           <Pagination meta={result.data.meta} change={setPage} />
         </>
@@ -561,6 +647,8 @@ const loadEditReferences = () =>
 
 export function StockDetail({
   id,
+  batchId,
+  openTransaction,
   canAdjust,
   close,
   editable,
@@ -569,6 +657,8 @@ export function StockDetail({
   onIssue,
 }: {
   id: string;
+  batchId?: string;
+  openTransaction: (id: string) => void;
   canAdjust: boolean;
   close: () => void;
   editable: boolean;
@@ -594,13 +684,18 @@ export function StockDetail({
     >
       {applied?.itemId === id && (
         <p className="ops-message" role="status">
-          Movement recorded. Transaction {applied.transactionId}
+          Movement recorded.{" "}
+          <button onClick={() => openTransaction(applied.transactionId)}>
+            View transaction
+          </button>
         </p>
       )}
       {result.data ? (
         <StockItemPanel
           key={id}
           item={result.data}
+          batchId={batchId}
+          openTransaction={openTransaction}
           canAdjust={canAdjust}
           onMovementApplied={(transactionId) => {
             setApplied({ itemId: id, transactionId });
@@ -628,6 +723,8 @@ export function StockDetail({
 
 function StockItemPanel({
   item,
+  batchId,
+  openTransaction,
   canAdjust,
   onMovementApplied,
   editable,
@@ -637,6 +734,8 @@ function StockItemPanel({
   onIssue,
 }: {
   item: ItemDetail;
+  batchId?: string;
+  openTransaction: (id: string) => void;
   canAdjust: boolean;
   onMovementApplied: (transactionId: string) => void;
   editable: boolean;
@@ -650,6 +749,8 @@ function StockItemPanel({
     <>
       <ItemPanel
         item={item}
+        batchId={batchId}
+        openTransaction={openTransaction}
         headingLevel={2}
         actions={
           <>

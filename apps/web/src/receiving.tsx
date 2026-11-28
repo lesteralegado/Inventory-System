@@ -1,6 +1,14 @@
 import { lookupItem, ScanButton } from "./scanner.js";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { api, ApiError } from "./forms.js";
+import { clinicDateInput, formatClinicDate } from "./clinic-dates.js";
+import {
+  DraftRecovery,
+  forgetMovement,
+  movementDrafts,
+  needsLedgerCheck,
+  saveMovement,
+} from "./movement-drafts.js";
 import "./receiving.css";
 
 interface ItemOption {
@@ -54,13 +62,50 @@ interface LineChoice {
   batches: BatchOption[];
 }
 
-const today = () =>
-  new Intl.DateTimeFormat("sv-SE", {
-    timeZone: "Asia/Manila",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format();
+interface ReceiptEntry {
+  lineKeys: number[];
+  itemIds: Record<number, string>;
+  fields: Record<string, string>;
+}
+const receiptEntries = movementDrafts<ReceiptEntry>();
+
+async function restoreReceipt(entry: ReceiptEntry) {
+  const choices: Record<number, LineChoice | undefined> = {};
+  const fields = { ...entry.fields };
+  const messages: string[] = [];
+  for (const [index, key] of entry.lineKeys.entries()) {
+    const id = entry.itemIds[key];
+    if (!id) continue;
+    let item: (ItemOption & { is_active: boolean }) | undefined;
+    try {
+      item = await api("/items/" + encodeURIComponent(id));
+    } catch (cause) {
+      if (!(cause instanceof ApiError && cause.status === 404)) throw cause;
+    }
+    if (!item?.is_active) {
+      messages.push(`Line ${index + 1}: select an active item.`);
+      fields[`batch-${key}`] = "";
+      fields[`expiry-${key}`] = "";
+      continue;
+    }
+    const batches = await api<BatchOption[]>(
+      "/items/" + encodeURIComponent(id) + "/batches?include_empty=true",
+    );
+    choices[key] = { item, batches };
+    const batch = batches.find(
+      (row) =>
+        row.batch_number.toLowerCase() ===
+        fields[`batch-${key}`]?.trim().toLowerCase(),
+    );
+    if (batch && (batch.expiry_date ?? "") !== fields[`expiry-${key}`]) {
+      fields[`expiry-${key}`] = batch.expiry_date ?? "";
+      messages.push(
+        `Line ${index + 1}: the expiry date was refreshed for batch ${batch.batch_number}.`,
+      );
+    }
+  }
+  return { lineKeys: entry.lineKeys, choices, fields, messages };
+}
 const number = new Intl.NumberFormat("en-PH");
 function money(centavos: bigint) {
   return (
@@ -84,11 +129,15 @@ function read(form: FormData, key: string) {
 }
 
 export default function Receiving({
+  userId,
+  openTransaction,
   receiptId,
   onReceipt,
   canReceive,
   initialChoice,
 }: {
+  userId: string;
+  openTransaction: (id: string) => void;
   receiptId: string | null;
   onReceipt: (id: string | null) => void;
   canReceive: boolean;
@@ -96,6 +145,7 @@ export default function Receiving({
 }) {
   const [receipt, setReceipt] = useState<SavedReceipt>();
   const [error, setError] = useState<{ id: string; message: string }>();
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!receiptId || receiptId === receipt?.id) return;
     let canceled = false;
@@ -116,15 +166,25 @@ export default function Receiving({
     return () => {
       canceled = true;
     };
-  }, [receiptId, receipt?.id]);
+  }, [receiptId, receipt?.id, attempt]);
 
   if (receiptId) {
     return (
       <section className="receiving">
         {receipt?.id === receiptId ? (
-          <ReceiptView receipt={receipt} />
+          <ReceiptView receipt={receipt} openTransaction={openTransaction} />
         ) : error?.id === receiptId ? (
-          <p role="alert">{error.message}</p>
+          <>
+            <p role="alert">{error.message}</p>
+            <button
+              onClick={() => {
+                setError(undefined);
+                setAttempt((value) => value + 1);
+              }}
+            >
+              Retry receipt
+            </button>
+          </>
         ) : (
           <p role="status">Loading receipt…</p>
         )}
@@ -145,28 +205,71 @@ export default function Receiving({
   }
   if (!canReceive) return null;
   return (
-    <ReceiptForm
-      initialChoice={initialChoice}
-      onSaved={(saved) => {
-        setReceipt(saved);
-        onReceipt(saved.id);
+    <DraftRecovery
+      key={userId}
+      title="Receive stock"
+      saved={receiptEntries.get(userId)}
+      checkHistory={needsLedgerCheck(userId, "receipt")}
+      discard={() => {
+        receiptEntries.delete(userId);
+        forgetMovement(userId, "receipt");
       }}
-    />
+      restore={restoreReceipt}
+    >
+      {(restored) => (
+        <ReceiptForm
+          userId={userId}
+          restored={restored}
+          initialChoice={restored ? undefined : initialChoice}
+          onSaved={(saved) => {
+            receiptEntries.delete(userId);
+            setReceipt(saved);
+            onReceipt(saved.id);
+          }}
+        />
+      )}
+    </DraftRecovery>
   );
 }
 
 function ReceiptForm({
+  userId,
+  restored,
   onSaved,
   initialChoice,
 }: {
+  userId: string;
+  restored?: Awaited<ReturnType<typeof restoreReceipt>>;
   onSaved: (receipt: SavedReceipt) => void;
   initialChoice?: LineChoice;
 }) {
-  const [lineKeys, setLineKeys] = useState([1]);
-  const [nextKey, setNextKey] = useState(2);
+  const [lineKeys, setLineKeys] = useState(restored?.lineKeys ?? [1]);
+  const nextKey = useRef(Math.max(...lineKeys) + 1);
+  const [fields, setFields] = useState<Record<string, string>>(
+    restored?.fields ?? {},
+  );
   const [choices, setChoices] = useState<
     Record<number, LineChoice | undefined>
-  >(() => ({ 1: initialChoice }));
+  >(() => restored?.choices ?? { 1: initialChoice });
+  useEffect(() => {
+    const itemIds: Record<number, string> = {};
+    for (const key of lineKeys) {
+      const item = choices[key]?.item;
+      if (item) itemIds[key] = item.id;
+    }
+    if (
+      Object.values(fields).some(Boolean) ||
+      Object.keys(itemIds).length ||
+      lineKeys.length > 1
+    ) {
+      receiptEntries.set(userId, { lineKeys, itemIds, fields });
+    } else {
+      receiptEntries.delete(userId);
+    }
+  }, [userId, lineKeys, choices, fields]);
+  function updateField(name: string, value: string) {
+    setFields((previous) => ({ ...previous, [name]: value }));
+  }
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [supplierError, setSupplierError] = useState("");
   const [draft, setDraft] = useState<ReceiptDraft>();
@@ -187,7 +290,20 @@ function ReceiptForm({
         }>(`/suppliers?page=${page}&page_size=100`);
         active.push(...response.data.filter((supplier) => supplier.is_active));
         if (page * response.meta.page_size >= response.meta.total) {
-          if (!canceled) setSuppliers(active);
+          if (!canceled) {
+            setSuppliers(active);
+            if (
+              restored?.fields.supplier &&
+              !active.some(
+                (supplier) => supplier.id === restored.fields.supplier,
+              )
+            ) {
+              setFields((previous) => ({ ...previous, supplier: "" }));
+              setSupplierError(
+                "The saved supplier is inactive or unavailable. Choose a supplier or continue without one.",
+              );
+            }
+          }
           return;
         }
       }
@@ -198,12 +314,21 @@ function ReceiptForm({
     return () => {
       canceled = true;
     };
-  }, []);
+  }, [restored]);
 
   function review(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     const errors: ApiError["fields"] = [];
+    if (
+      read(fields, "supplier") &&
+      !suppliers.some((supplier) => supplier.id === read(fields, "supplier"))
+    ) {
+      errors.push({
+        path: "supplier",
+        message: "Choose an available supplier or select No supplier.",
+      });
+    }
     const lines = lineKeys.map((key, index) => {
       const item = choices[key]?.item;
       const expiry = read(fields, `expiry-${key}`);
@@ -228,7 +353,7 @@ function ReceiptForm({
           path: `lines.${index}.expiry_date`,
           message: "Enter an expiry date.",
         });
-      if (expiry && expiry < today())
+      if (expiry && expiry < clinicDateInput())
         errors.push({
           path: `lines.${index}.expiry_date`,
           message: "Expiry date is in the past.",
@@ -261,7 +386,11 @@ function ReceiptForm({
     if (!draft || busy) return;
     setBusy(true);
     try {
-      onSaved(await api<SavedReceipt>("/receipts", "POST", draft));
+      onSaved(
+        await saveMovement(userId, "receipt", () =>
+          api<SavedReceipt>("/receipts", "POST", draft),
+        ),
+      );
     } catch (error) {
       setErrors(
         error instanceof ApiError && error.fields.length
@@ -284,16 +413,39 @@ function ReceiptForm({
   return (
     <section className="receiving">
       <h2>Receive stock</h2>
+      {restored?.messages.map((message) => (
+        <p role="status" key={message}>
+          {message}
+        </p>
+      ))}
       <form onSubmit={review} hidden={Boolean(draft)}>
         <fieldset>
           <legend>Delivery</legend>
           <label>
-            Delivery reference <input name="reference" maxLength={200} />
+            Delivery reference{" "}
+            <input
+              name="reference"
+              value={fields.reference ?? ""}
+              onChange={(event) => updateField("reference", event.target.value)}
+              maxLength={200}
+            />
           </label>
           <label>
             Supplier{" "}
-            <select name="supplier">
+            <select
+              name="supplier"
+              value={fields.supplier ?? ""}
+              onChange={(event) => updateField("supplier", event.target.value)}
+            >
               <option value="">No supplier</option>
+              {fields.supplier &&
+                !suppliers.some(
+                  (supplier) => supplier.id === fields.supplier,
+                ) && (
+                  <option value={fields.supplier}>
+                    Saved supplier (unverified)
+                  </option>
+                )}
               {suppliers.map((supplier) => (
                 <option key={supplier.id} value={supplier.id}>
                   {supplier.name}
@@ -307,12 +459,21 @@ function ReceiptForm({
             <input
               name="received-on"
               type="date"
-              defaultValue={today()}
+              value={fields["received-on"] ?? clinicDateInput()}
+              onChange={(event) =>
+                updateField("received-on", event.target.value)
+              }
               required
             />
           </label>
           <label>
-            Notes <textarea name="notes" maxLength={4000} />
+            Notes{" "}
+            <textarea
+              name="notes"
+              value={fields.notes ?? ""}
+              onChange={(event) => updateField("notes", event.target.value)}
+              maxLength={4000}
+            />
           </label>
         </fieldset>
         {lineKeys.map((key, index) => (
@@ -323,7 +484,9 @@ function ReceiptForm({
             errors={errors.filter((error) =>
               error.path.startsWith(`lines.${index}.`),
             )}
-            initialChoice={key === 1 ? initialChoice : undefined}
+            initialChoice={choices[key]}
+            fields={fields}
+            updateField={updateField}
             onChoice={(choice) =>
               setChoices((previous) => ({ ...previous, [key]: choice }))
             }
@@ -332,6 +495,13 @@ function ReceiptForm({
                 ? () => {
                     setLineKeys((keys) =>
                       keys.filter((value) => value !== key),
+                    );
+                    setFields((previous) =>
+                      Object.fromEntries(
+                        Object.entries(previous).filter(
+                          ([name]) => !name.endsWith("-" + key),
+                        ),
+                      ),
                     );
                     setErrors([]);
                   }
@@ -351,8 +521,8 @@ function ReceiptForm({
             type="button"
             disabled={lineKeys.length === 50}
             onClick={() => {
-              setLineKeys((keys) => [...keys, nextKey]);
-              setNextKey((value) => value + 1);
+              const key = nextKey.current++;
+              setLineKeys((keys) => [...keys, key]);
             }}
           >
             Add line
@@ -377,7 +547,7 @@ function ReceiptForm({
                 ?.name ?? "None"}
             </dd>
             <dt>Received on</dt>
-            <dd>{draft.received_on}</dd>
+            <dd>{formatClinicDate(draft.received_on)}</dd>
             {draft.notes && (
               <>
                 <dt>Notes</dt>
@@ -400,7 +570,8 @@ function ReceiptForm({
                     <span>
                       Batch {line.batch_number}
                       {exists ? "" : " (new batch)"}
-                      {line.expiry_date && ` · Expires ${line.expiry_date}`}
+                      {line.expiry_date &&
+                        ` · Expires ${formatClinicDate(line.expiry_date)}`}
                     </span>
                   </div>
                   <span>
@@ -438,6 +609,8 @@ function ReceivingLine({
   onChoice,
   remove,
   initialChoice,
+  fields,
+  updateField,
 }: {
   lineKey: number;
   index: number;
@@ -445,9 +618,12 @@ function ReceivingLine({
   onChoice: (choice: LineChoice | undefined) => void;
   remove?: () => void;
   initialChoice?: LineChoice;
+  fields: Record<string, string>;
+  updateField: (name: string, value: string) => void;
 }) {
   const listId = useId();
-  const [search, setSearch] = useState("");
+  const search = fields["search-" + lineKey] ?? "";
+  const setSearch = (value: string) => updateField("search-" + lineKey, value);
   const [selected, setSelected] = useState(initialChoice?.item);
   const selection = useRef(0);
   const [options, setOptions] = useState<{
@@ -457,8 +633,11 @@ function ReceivingLine({
   const [batches, setBatches] = useState<BatchOption[]>(
     initialChoice?.batches ?? [],
   );
-  const [batchNumber, setBatchNumber] = useState("");
-  const [expiry, setExpiry] = useState("");
+  const batchNumber = fields["batch-" + lineKey] ?? "";
+  const expiry = fields["expiry-" + lineKey] ?? "";
+  const setBatchNumber = (value: string) =>
+    updateField("batch-" + lineKey, value);
+  const setExpiry = (value: string) => updateField("expiry-" + lineKey, value);
   const [error, setError] = useState("");
   useEffect(() => {
     if (!search.trim() || selected) return;
@@ -535,6 +714,8 @@ function ReceivingLine({
               setSelected(undefined);
               setBatches([]);
               setError("");
+              setBatchNumber("");
+              setExpiry("");
               onChoice(undefined);
             }}
           >
@@ -617,6 +798,10 @@ function ReceivingLine({
         Quantity{" "}
         <input
           name={`quantity-${lineKey}`}
+          value={fields["quantity-" + lineKey] ?? ""}
+          onChange={(event) =>
+            updateField("quantity-" + lineKey, event.target.value)
+          }
           type="number"
           min={1}
           max={2147483647}
@@ -626,7 +811,15 @@ function ReceivingLine({
       </label>
       <label>
         Unit cost (PHP){" "}
-        <input name={`price-${lineKey}`} inputMode="decimal" required />
+        <input
+          name={`price-${lineKey}`}
+          value={fields["price-" + lineKey] ?? ""}
+          onChange={(event) =>
+            updateField("price-" + lineKey, event.target.value)
+          }
+          inputMode="decimal"
+          required
+        />
       </label>
       {remove && (
         <button type="button" onClick={remove}>
@@ -643,13 +836,19 @@ function ReceivingLine({
   );
 }
 
-function ReceiptView({ receipt }: { receipt: SavedReceipt }) {
+function ReceiptView({
+  receipt,
+  openTransaction,
+}: {
+  receipt: SavedReceipt;
+  openTransaction: (id: string) => void;
+}) {
   return (
     <article className="receipt-print">
       <h2>Receipt {receipt.delivery_reference || receipt.id}</h2>
       <dl>
         <dt>Received on</dt>
-        <dd>{receipt.received_on}</dd>
+        <dd>{formatClinicDate(receipt.received_on)}</dd>
         <dt>Received by</dt>
         <dd>{receipt.receiver_name}</dd>
         <dt>Supplier</dt>
@@ -680,6 +879,9 @@ function ReceiptView({ receipt }: { receipt: SavedReceipt }) {
               <th role="columnheader" scope="col">
                 Unit cost
               </th>
+              <th role="columnheader" scope="col">
+                Transaction
+              </th>
             </tr>
           </thead>
           <tbody role="rowgroup">
@@ -692,13 +894,26 @@ function ReceiptView({ receipt }: { receipt: SavedReceipt }) {
                   {line.batch_number}
                 </td>
                 <td role="cell" data-column="Expiry">
-                  {line.expiry_date || "—"}
+                  {formatClinicDate(line.expiry_date ?? null)}
                 </td>
                 <td role="cell" data-column="Quantity">
                   {line.quantity}
                 </td>
                 <td role="cell" data-column="Unit cost">
                   {money(BigInt(line.unit_cost_centavos))}
+                </td>
+                <td role="cell" data-column="Transaction">
+                  <button
+                    type="button"
+                    className="receipt-controls"
+                    onClick={() => openTransaction(line.transaction_id)}
+                  >
+                    View transaction
+                    <span className="sign-in-status">
+                      {" "}
+                      for {line.item_name}, batch {line.batch_number}
+                    </span>
+                  </button>
                 </td>
               </tr>
             ))}

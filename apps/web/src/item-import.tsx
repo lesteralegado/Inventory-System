@@ -1,5 +1,6 @@
 ﻿import { useState, type FormEvent } from "react";
 import { api } from "./forms.js";
+import { formatClinicDate } from "./clinic-dates.js";
 import "./item-import.css";
 
 interface Preview {
@@ -289,7 +290,9 @@ function CsvImport({ opening }: { opening: boolean }) {
                               {batch_number}
                             </td>
                             <td role="cell" data-column="Expiry">
-                              {expiry_date ?? "No expiry"}
+                              {expiry_date
+                                ? formatClinicDate(expiry_date)
+                                : "No expiry"}
                             </td>
                             <td role="cell" data-column="Quantity">
                               {quantity}

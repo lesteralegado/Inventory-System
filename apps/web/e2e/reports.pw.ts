@@ -55,11 +55,17 @@ test("a manager filters, exports, and prints a valuation report", async ({
   });
   await page.goto("/");
   await page.getByRole("button", { name: "Reports", exact: true }).click();
+  await page.getByText("Full inventory downloads").click();
+  await expect(
+    page.getByRole("link", { name: "Download full catalog CSV" }),
+  ).toHaveAttribute("href", "/api/v1/export/items.csv");
+  await page.getByText("Full inventory downloads").click();
   await page.getByLabel("As of").fill("2025-01-03");
   await page.getByLabel("Category", { exact: true }).selectOption("medicine");
   await page.getByRole("button", { name: "Run report" }).click();
   await expect(page.getByRole("cell", { name: "Cotton" })).toBeVisible();
-  const link = page.getByRole("link", { name: "Export CSV" });
+  await expect(page.getByText(/As of .*2025 · Medicines/)).toBeVisible();
+  const link = page.getByRole("link", { name: "Export valuation CSV" });
   await expect(link).toHaveAttribute(
     "href",
     /as_of=2025-01-03&category_id=medicine/,

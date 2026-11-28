@@ -1,6 +1,11 @@
 import { lookupItem } from "./scanner.js";
 import { itemUnits } from "@clinic-inventory/shared";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import {
+  clinicDateInput,
+  formatClinicDate,
+  formatClinicDateTime,
+} from "./clinic-dates.js";
 import { ActionForm, api } from "./forms.js";
 import "./catalog.css";
 
@@ -390,7 +395,6 @@ export function Catalog({ editable }: { editable: boolean }) {
 }
 
 const stockLabel = { OK: "OK", LOW: "Low stock", OUT: "Out of stock" };
-const clinicDay = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Manila" });
 
 function itemPayload(fields: FormData) {
   return {
@@ -627,6 +631,8 @@ export function ItemPanel({
   refresh,
   close,
   actions,
+  batchId,
+  openTransaction,
   headingLevel = 3,
 }: {
   item: ItemDetail;
@@ -636,19 +642,22 @@ export function ItemPanel({
   refresh: () => void;
   close: () => void;
   actions?: import("react").ReactNode;
+  batchId?: string;
+  openTransaction?: (id: string) => void;
   headingLevel?: 2 | 3;
 }) {
   const Heading = headingLevel === 2 ? "h2" : "h3";
   const SectionHeading = headingLevel === 2 ? "h3" : "h4";
   const heading = useRef<HTMLHeadingElement>(null);
+  const alertBatch = useRef<HTMLLIElement>(null);
   useEffect(() => {
-    heading.current?.focus();
-  }, [item.id]);
+    (alertBatch.current ?? heading.current)?.focus();
+  }, [item.id, batchId]);
   const [includeEmpty, setIncludeEmpty] = useState(false);
   const batches = item.batches.filter(
     (batch) => includeEmpty || batch.on_hand > 0,
   );
-  const today = clinicDay.format(new Date());
+  const today = clinicDateInput();
   return (
     <section className="item-record">
       <header className="item-detail-heading">
@@ -664,6 +673,9 @@ export function ItemPanel({
       </header>
       {actions}
       <SectionHeading>Batches</SectionHeading>
+      {batchId && !batches.some((batch) => batch.id === batchId) && (
+        <p role="status">The batch from this alert is no longer in stock.</p>
+      )}
       {item.batches.some((batch) => batch.on_hand <= 0) && (
         <label>
           <input
@@ -677,9 +689,15 @@ export function ItemPanel({
       {batches.length ? (
         <ul className="batch-register">
           {batches.map((batch) => (
-            <li key={batch.id}>
+            <li
+              key={batch.id}
+              ref={batch.id === batchId ? alertBatch : undefined}
+              tabIndex={batch.id === batchId ? -1 : undefined}
+              data-selected={batch.id === batchId}
+            >
               {batch.batch_number} · {batch.on_hand} on hand
-              {batch.expiry_date && ` · Expires ${batch.expiry_date}`}
+              {batch.expiry_date &&
+                ` · Expires ${formatClinicDate(batch.expiry_date)}`}
               {batch.on_hand > 0 &&
                 batch.expiry_date &&
                 batch.expiry_date < today && (
@@ -701,7 +719,7 @@ export function ItemPanel({
                     <li key={receipt.id}>
                       <a href={`?receipt=${encodeURIComponent(receipt.id)}`}>
                         {receipt.delivery_reference ||
-                          `Receipt on ${receipt.received_on}`}
+                          `Receipt on ${formatClinicDate(receipt.received_on)}`}
                       </a>
                       {" · "}
                       {receipt.supplier_name || "No supplier"}
@@ -725,6 +743,17 @@ export function ItemPanel({
           {item.transactions.map((transaction) => (
             <li key={transaction.id}>
               {transaction.txn_type} · {transaction.qty_change}
+              {openTransaction && (
+                <>
+                  {" "}
+                  <button
+                    type="button"
+                    onClick={() => openTransaction(transaction.id)}
+                  >
+                    View transaction
+                  </button>
+                </>
+              )}
             </li>
           ))}
         </ul>
@@ -754,7 +783,11 @@ export function ItemPanel({
               batches.filter((batch) => batch.on_hand > 0).length}
           </dd>
           <dt>Nearest expiry</dt>
-          <dd>{item.nearest_expiry || "None"}</dd>
+          <dd>
+            {item.nearest_expiry
+              ? formatClinicDate(item.nearest_expiry)
+              : "None"}
+          </dd>
           <dt>Reorder level</dt>
           <dd>{item.reorder_level}</dd>
           <dt>Status</dt>
@@ -766,9 +799,7 @@ export function ItemPanel({
           <dt>Last movement</dt>
           <dd>
             {item.last_movement_at
-              ? new Date(item.last_movement_at).toLocaleString("en-PH", {
-                  timeZone: "Asia/Manila",
-                })
+              ? formatClinicDateTime(item.last_movement_at)
               : "None"}
           </dd>
           {item.notes && (

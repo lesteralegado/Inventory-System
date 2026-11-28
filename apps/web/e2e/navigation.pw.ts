@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
 
 test.beforeEach(async ({ page }) => {
   await page.route("**/api/v1/settings", (route) =>
@@ -53,6 +54,79 @@ test("reloading with an active session never shows the sign-in form", async ({
     finishCheck();
   }
   await expect(navigation).toBeVisible();
+});
+
+test("a failed session check can recover without asking staff to sign in again", async ({
+  page,
+}) => {
+  let available = false;
+  await page.route("**/api/v1/auth/me", (route) =>
+    available
+      ? route.fulfill({
+          json: {
+            id: "test-viewer",
+            role: "VIEWER",
+            full_name: "Viewer",
+            permissions: ["view"],
+            privacy_acknowledged_at: "2026-01-01",
+          },
+        })
+      : route.fulfill({ status: 503 }),
+  );
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { name: "Unable to check your session" }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Password", { exact: true })).toHaveCount(0);
+  available = true;
+  await page.getByRole("button", { name: "Retry connection" }).click();
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+});
+
+test("an admin can open Users directly and retry a failed account list", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.route("**/api/v1/auth/me", (route) =>
+    route.fulfill({
+      json: {
+        id: "admin",
+        role: "ADMIN",
+        full_name: "Administrator",
+        permissions: ["users", "view"],
+        privacy_acknowledged_at: "2026-01-01",
+      },
+    }),
+  );
+  let loaded = false;
+  await page.route("**/api/v1/users", (route) =>
+    loaded
+      ? route.fulfill({
+          json: [
+            {
+              id: "staff",
+              role: "STAFF",
+              full_name: "Test Clerk",
+              email: "clerk@example.test",
+              is_active: true,
+            },
+          ],
+        })
+      : route.fulfill({ status: 503 }),
+  );
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Inventory" });
+  await nav.getByRole("button", { name: "More" }).click();
+  await nav.getByRole("button", { name: "Users", exact: true }).click();
+  await expect(page.getByRole("alert")).toHaveText(
+    "Unable to load user accounts.",
+  );
+  loaded = true;
+  await page.getByRole("button", { name: "Retry loading users" }).click();
+  await expect(page.getByText("Test Clerk")).toBeVisible();
+  await page.getByRole("button", { name: /My profile/ }).click();
+  await expect(page.getByRole("heading", { name: "My profile" })).toBeVisible();
+  await expect(page.getByText("Test Clerk")).toHaveCount(0);
 });
 
 test("staff open stock alerts and open an exact item from global search on a phone", async ({
@@ -444,6 +518,40 @@ test("a manager creates an item and finds it through the catalog", async ({
   await expect(page.getByText("No batches recorded.")).toBeVisible();
 });
 
+test("sign-in distinguishes service and credential failures and keeps the email editable", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.route("**/api/v1/auth/me", (route) =>
+    route.fulfill({ status: 401 }),
+  );
+  let status = 503;
+  await page.route("**/api/v1/auth/login", (route) =>
+    route.fulfill({ status }),
+  );
+  await page.goto("/");
+  await page.getByLabel("Email", { exact: true }).fill("viewer@example.test");
+  await page.getByLabel("Password", { exact: true }).fill("test-input");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("service is unavailable");
+  status = 401;
+  await page.getByRole("button", { name: "Retry sign-in" }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    "Check your email and password",
+  );
+  await expect(page.getByLabel("Email", { exact: true })).toHaveValue(
+    "viewer@example.test",
+  );
+  await expect(page.getByLabel("Password", { exact: true })).toHaveAttribute(
+    "type",
+    "password",
+  );
+  const result = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+    .analyze();
+  expect(result.violations).toEqual([]);
+});
+
 test("a viewer signs in and reaches the dashboard without stock actions", async ({
   page,
 }, info) => {
@@ -461,12 +569,24 @@ test("a viewer signs in and reaches the dashboard without stock actions", async 
     }),
   );
   await page.goto("/");
-  await page.screenshot({ path: info.outputPath("sign-in-desktop.png") });
+  for (const width of [360, 768, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Sign in", exact: true }),
+    ).toBeInViewport();
+    expect(
+      await page.locator("body").evaluate((body) => body.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+    await page.screenshot({
+      path: info.outputPath("sign-in-" + width + ".png"),
+    });
+  }
   await page.getByLabel("Email").fill("viewer@example.test");
   await page.getByLabel("Password").fill("fixture-password-only");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
-  for (const action of ["Receive", "Issue", "Adjust"]) {
+  for (const action of ["Receive", "Issue", "Adjust", "Users"]) {
     await expect(page.getByText(action, { exact: true })).toHaveCount(0);
   }
 });

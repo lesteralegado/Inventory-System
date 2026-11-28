@@ -2,6 +2,14 @@ import { lookupItem, ScanButton } from "./scanner.js";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { ItemDetail } from "./catalog.js";
 import { api, ApiError } from "./forms.js";
+import { clinicDateInput, formatClinicDate } from "./clinic-dates.js";
+import {
+  DraftRecovery,
+  forgetMovement,
+  movementDrafts,
+  needsLedgerCheck,
+  saveMovement,
+} from "./movement-drafts.js";
 import "./issue.css";
 
 type Item = Pick<
@@ -28,30 +36,98 @@ type Review = {
     expired_override_reason?: string;
   };
 };
-const clinicDate = new Intl.DateTimeFormat("en-CA", {
-  timeZone: "Asia/Manila",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-});
 
-export default function IssueStock({
-  initialItem,
-  canOverrideExpiry,
-  destinations,
-  onDestination,
-}: {
+type IssueProps = {
+  userId: string;
+  openTransaction: (id: string) => void;
   initialItem?: ItemDetail;
   canOverrideExpiry: boolean;
   destinations: string[];
   onDestination: (value: string) => void;
-}) {
+};
+
+const emptyFields = {
+  destination: "",
+  reference: "",
+  receiver: "",
+  reason: "",
+};
+type IssueDraft = {
+  itemId?: string;
+  search: string;
+  batchId: string;
+  quantityText: string;
+  fields: typeof emptyFields;
+};
+const issueDrafts = movementDrafts<IssueDraft>();
+async function restoreIssue(saved: IssueDraft) {
+  let item: ItemDetail | undefined;
+  if (saved.itemId) {
+    try {
+      item = await api<ItemDetail>(
+        "/items/" + encodeURIComponent(saved.itemId),
+      );
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 404)) throw error;
+    }
+  }
+  const initialItem = item?.is_active ? item : undefined;
+  const batchId = initialItem?.batches.some(
+    (batch) => batch.id === saved.batchId && batch.on_hand > 0,
+  )
+    ? saved.batchId
+    : "";
+  const warning =
+    saved.itemId && !initialItem
+      ? "The saved item is unavailable. Choose an active item."
+      : saved.batchId && !batchId
+        ? "The saved batch is unavailable. Review the batch allocation before issuing."
+        : "";
+  return { ...saved, initialItem, batchId, warning };
+}
+export default function IssueStock(props: IssueProps) {
+  return (
+    <DraftRecovery
+      key={props.userId}
+      title="Issue stock"
+      saved={issueDrafts.get(props.userId)}
+      checkHistory={needsLedgerCheck(props.userId, "issue")}
+      discard={() => {
+        issueDrafts.delete(props.userId);
+        forgetMovement(props.userId, "issue");
+      }}
+      restore={restoreIssue}
+    >
+      {(restored) => (
+        <IssueForm
+          {...props}
+          initialItem={restored ? restored.initialItem : props.initialItem}
+          restored={restored}
+        />
+      )}
+    </DraftRecovery>
+  );
+}
+function IssueForm({
+  userId,
+  openTransaction,
+  initialItem,
+  canOverrideExpiry,
+  destinations,
+  onDestination,
+  restored,
+}: IssueProps & { restored?: Awaited<ReturnType<typeof restoreIssue>> }) {
   const [item, setItem] = useState<Item | undefined>(initialItem);
   const [batches, setBatches] = useState(initialItem?.batches ?? []);
-  const [batchId, setBatchId] = useState("");
-  const [search, setSearch] = useState("");
+  const [batchId, setBatchId] = useState(restored?.batchId ?? "");
+  const [search, setSearch] = useState(restored?.search ?? "");
   const [candidates, setCandidates] = useState<Item[]>();
-  const [quantityText, setQuantityText] = useState("");
+  const [quantityText, setQuantityText] = useState(
+    restored?.quantityText ?? "",
+  );
+  const [fields, setFields] = useState(restored?.fields ?? emptyFields);
+  const focusDestination = useRef(Boolean(initialItem));
+  const destinationInput = useRef<HTMLInputElement>(null);
   const [suggestion, setSuggestion] = useState<{
     key: string;
     batches: Allocation[];
@@ -62,14 +138,33 @@ export default function IssueStock({
     if (review) reviewRegion.current?.focus();
   }, [review]);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(restored?.warning ?? "");
+  useEffect(() => {
+    if (!busy && item && focusDestination.current) {
+      destinationInput.current?.focus();
+      focusDestination.current = false;
+    }
+  }, [item, busy]);
+  useEffect(() => {
+    if (item || search || quantityText || Object.values(fields).some(Boolean)) {
+      issueDrafts.set(userId, {
+        itemId: item?.id,
+        search,
+        quantityText,
+        batchId,
+        fields,
+      });
+    } else {
+      issueDrafts.delete(userId);
+    }
+  }, [userId, item, search, quantityText, batchId, fields]);
   const [success, setSuccess] = useState<{
     quantity: number;
     unit: string;
     ids: string[];
   }>();
   const chosen = batches.find((batch) => batch.id === batchId);
-  const today = clinicDate.format(new Date());
+  const today = clinicDateInput();
   const isExpired = (batch: Batch) =>
     Boolean(batch.expiry_date && batch.expiry_date < today);
   const expired = chosen && isExpired(chosen);
@@ -117,6 +212,7 @@ export default function IssueStock({
 
   async function select(next: Item) {
     const stock = await api<Batch[]>("/items/" + next.id + "/batches");
+    focusDestination.current = true;
     setItem(next);
     setBatchId("");
     setBatches(stock);
@@ -205,16 +301,23 @@ export default function IssueStock({
     if (!review || !item) return;
     void run(async () => {
       try {
-        const result = await api<{ id: string }[]>("/issues", "POST", {
-          destination: review.destination,
-          reference: review.reference,
-          lines: [review.line],
-          expected_allocation: review.allocations.map(({ batch_id, take }) => ({
-            batch_id,
-            take,
-          })),
-        });
+        const result = await saveMovement(userId, "issue", () =>
+          api<{ id: string }[]>("/issues", "POST", {
+            destination: review.destination,
+            reference: review.reference,
+            lines: [review.line],
+            expected_allocation: review.allocations.map(
+              ({ batch_id, take }) => ({
+                batch_id,
+                take,
+              }),
+            ),
+          }),
+        );
         onDestination(review.destination);
+        issueDrafts.delete(userId);
+        setFields(emptyFields);
+        setBatchId("");
         setQuantityText("");
         setSuccess({
           quantity: review.line.quantity,
@@ -251,8 +354,14 @@ export default function IssueStock({
         <div className="ops-message" role="status">
           Issued {success.quantity} {success.unit}.
           <ul>
-            {success.ids.map((id) => (
-              <li key={id}>Transaction {id}</li>
+            {success.ids.map((id, index) => (
+              <li key={id}>
+                <button type="button" onClick={() => openTransaction(id)}>
+                  {success.ids.length === 1
+                    ? "View transaction"
+                    : `View transaction ${index + 1}`}
+                </button>
+              </li>
             ))}
           </ul>
         </div>
@@ -334,6 +443,11 @@ export default function IssueStock({
                 Destination or purpose
                 <input
                   name="destination"
+                  ref={destinationInput}
+                  value={fields.destination}
+                  onChange={(event) =>
+                    setFields({ ...fields, destination: event.target.value })
+                  }
                   list="issue-destinations"
                   required
                   maxLength={100}
@@ -349,6 +463,10 @@ export default function IssueStock({
                 Reference (optional)
                 <input
                   name="reference"
+                  value={fields.reference}
+                  onChange={(event) =>
+                    setFields({ ...fields, reference: event.target.value })
+                  }
                   maxLength={200}
                   aria-describedby="issue-privacy"
                 />
@@ -381,28 +499,37 @@ export default function IssueStock({
                     .map((batch) => (
                       <option key={batch.id} value={batch.id}>
                         {batch.batch_number} ·{" "}
-                        {batch.expiry_date ?? "No expiry"} · {batch.on_hand}{" "}
-                        available{isExpired(batch) ? " · Expired" : ""}
+                        {batch.expiry_date
+                          ? formatClinicDate(batch.expiry_date)
+                          : "No expiry"}{" "}
+                        · {batch.on_hand} available
+                        {isExpired(batch) ? " · Expired" : ""}
                       </option>
                     ))}
                 </select>
               </label>
-              {suggestionPath && suggestion?.key === suggestionPath && (
-                <p className="issue-allocation" role="status">
-                  Earliest expiry first:{" "}
-                  {suggestion.batches
-                    .map(
-                      ({ batch_number, take }) =>
-                        batch_number + " (" + take + ")",
-                    )
-                    .join(", ")}
-                </p>
-              )}
+              {!chosen &&
+                suggestionPath &&
+                suggestion?.key === suggestionPath && (
+                  <p className="issue-allocation" role="status">
+                    Earliest expiry first:{" "}
+                    {suggestion.batches
+                      .map(
+                        ({ batch_number, take }) =>
+                          batch_number + " (" + take + ")",
+                      )
+                      .join(", ")}
+                  </p>
+                )}
               {item.is_controlled && (
                 <label className="ops-field">
                   Authorized receiver name
                   <input
                     name="receiver"
+                    value={fields.receiver}
+                    onChange={(event) =>
+                      setFields({ ...fields, receiver: event.target.value })
+                    }
                     required
                     maxLength={200}
                     aria-describedby="issue-receiver-help"
@@ -419,6 +546,10 @@ export default function IssueStock({
                     Reason for issuing expired stock
                     <textarea
                       name="reason"
+                      value={fields.reason}
+                      onChange={(event) =>
+                        setFields({ ...fields, reason: event.target.value })
+                      }
                       required
                       maxLength={500}
                       aria-describedby="issue-expiry-help"
@@ -484,7 +615,9 @@ export default function IssueStock({
                       {batch.batch_number}
                     </td>
                     <td role="cell" data-column="Expiry">
-                      {batch.expiry_date ?? "No expiry"}
+                      {batch.expiry_date
+                        ? formatClinicDate(batch.expiry_date)
+                        : "No expiry"}
                     </td>
                     <td role="cell" data-column="Available">
                       {batch.available}
@@ -497,6 +630,12 @@ export default function IssueStock({
               </tbody>
             </table>
           </div>
+          <p className="receipt-total">
+            Total to issue{" "}
+            <strong>
+              {review.line.quantity} {item?.unit}
+            </strong>
+          </p>
           <div className="issue-actions">
             <button disabled={busy} onClick={() => setReview(undefined)}>
               Back to issue

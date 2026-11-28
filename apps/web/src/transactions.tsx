@@ -1,6 +1,7 @@
 import { LoadingRows } from "./loading-rows.js";
 import { useEffect, useRef, useState } from "react";
 import { ActionForm, api } from "./forms.js";
+import { formatClinicDateTime } from "./clinic-dates.js";
 import "./transactions.css";
 
 const types = {
@@ -35,11 +36,6 @@ type Row = {
 type Choice = { id: string; label: string; item_id?: string };
 type Options = { items: Choice[]; batches: Choice[]; users: Choice[] };
 type Page = { data: Row[]; meta: { total: number } };
-const dateTime = new Intl.DateTimeFormat("en-PH", {
-  dateStyle: "medium",
-  timeStyle: "short",
-  timeZone: "Asia/Manila",
-});
 const money = new Intl.NumberFormat("en-PH", {
   style: "currency",
   currency: "PHP",
@@ -91,11 +87,13 @@ function ChoiceField({
 }
 
 export default function Transactions({
+  initialTransactionId,
   canReverse,
   canExport,
   openReceipt,
   openApproval,
 }: {
+  initialTransactionId?: string;
   canReverse: boolean;
   canExport: boolean;
   openReceipt: (id: string) => void;
@@ -109,9 +107,9 @@ export default function Transactions({
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
   const [data, setData] = useState<Page>();
-  const [selected, setSelected] = useState<string>();
+  const [selected, setSelected] = useState(initialTransactionId);
   const [detail, setDetail] = useState<Row>();
-  const listRegion = useRef<HTMLDivElement>(null);
+  const listHeading = useRef<HTMLHeadingElement>(null);
   const detailRegion = useRef<HTMLElement>(null);
   const detailTrigger = useRef<HTMLButtonElement>(null);
   const [error, setError] = useState("");
@@ -184,8 +182,10 @@ export default function Transactions({
   return (
     <section className="ops-view transaction-history">
       <header className="transaction-heading">
-        <h2>Transactions</h2>
-        {canExport && (
+        <h2 tabIndex={-1} ref={listHeading}>
+          Transactions
+        </h2>
+        {canExport && !selected && (
           <a
             href={
               "/api/v1/export/transactions.csv" + (query ? "?" + query : "")
@@ -195,231 +195,238 @@ export default function Transactions({
           </a>
         )}
       </header>
-      <form
-        className="ops-filters transaction-filters"
-        aria-label="Transaction filters"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const params = new URLSearchParams();
-          for (const [name, value] of new FormData(event.currentTarget)) {
-            if (typeof value === "string" && value) params.set(name, value);
-          }
-          setData(undefined);
-          setPage(1);
-          setQuery(params.toString());
-          reload();
-        }}
-      >
-        <label className="ops-field">
-          From
-          <input name="from" type="date" />
-        </label>
-        <label className="ops-field">
-          To
-          <input name="to" type="date" />
-        </label>
-        <label className="ops-field">
-          Type
-          <select name="type" aria-label="Type">
-            <option value="">All</option>
-            {Object.entries(types).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <ChoiceField
-          name="item_id"
-          label="Item"
-          choices={options?.items ?? []}
-          value={item}
-          onChange={(value) => {
-            setItem(value);
-            setBatch("");
+      <div className="transaction-index" hidden={Boolean(selected)}>
+        <form
+          className="ops-filters transaction-filters"
+          aria-label="Transaction filters"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const params = new URLSearchParams();
+            for (const [name, value] of new FormData(event.currentTarget)) {
+              if (typeof value === "string" && value) params.set(name, value);
+            }
+            setData(undefined);
+            setPage(1);
+            setQuery(params.toString());
+            reload();
           }}
-        />
-        <ChoiceField
-          name="batch_id"
-          label="Batch"
-          choices={(options?.batches ?? []).filter(
-            (entry) => !item || entry.item_id === item,
-          )}
-          value={batch}
-          onChange={setBatch}
-        />
-        <ChoiceField
-          name="performed_by"
-          label="Performed by"
-          choices={options?.users ?? []}
-        />
-        <button className="workspace-primary">Apply filters</button>
-      </form>
-      {optionsError && (
-        <p role="alert">
-          Could not load item, batch, and user choices.{" "}
-          <button
-            onClick={() => {
-              setOptionsError(false);
-              setOptionRevision((value) => value + 1);
-            }}
-          >
-            Retry choices
-          </button>
-        </p>
-      )}
-      {error && (
-        <p role="alert">
-          {error} <button onClick={reload}>Try again</button>
-        </p>
-      )}
-      {!data && !error && <LoadingRows label="transactions" />}
-      {data && data.data.length === 0 && (
-        <p className="ops-message">No transactions match these filters.</p>
-      )}
-      {data && data.data.length > 0 && (
-        <div
-          className="ops-table transaction-table"
-          ref={listRegion}
-          tabIndex={0}
-          role="region"
-          aria-label="Transaction history table"
         >
-          <table role="table">
-            <thead role="rowgroup">
-              <tr role="row">
-                <th scope="col" role="columnheader">
-                  Item
-                </th>
-                <th scope="col" role="columnheader">
-                  Date and time
-                </th>
-                <th scope="col" role="columnheader">
-                  Type
-                </th>
-                <th scope="col" role="columnheader">
-                  Batch
-                </th>
-                <th scope="col" role="columnheader">
-                  Quantity
-                </th>
-                <th scope="col" role="columnheader">
-                  Destination or reason
-                </th>
-                <th scope="col" role="columnheader">
-                  Performed by
-                </th>
-              </tr>
-            </thead>
-            <tbody role="rowgroup">
-              {data.data.map((row) => (
-                <tr role="row" key={row.id}>
-                  <th scope="row" role="rowheader" className="transaction-item">
-                    <button
-                      className="ops-item"
-                      aria-expanded={selected === row.id}
-                      onClick={(event) => {
-                        detailTrigger.current = event.currentTarget;
-                        open(row.id);
-                      }}
-                    >
-                      {row.item_name}
-                    </button>
-                    <small>{row.sku}</small>
-                  </th>
-                  <td role="cell">
-                    <span
-                      className="transaction-mobile-label"
-                      aria-hidden="true"
-                    >
-                      Date and time
-                    </span>
-                    {dateTime.format(new Date(row.occurred_at))}
-                  </td>
-                  <td role="cell">
-                    <span
-                      className="transaction-mobile-label"
-                      aria-hidden="true"
-                    >
-                      Type
-                    </span>
-                    {types[row.txn_type]}
-                  </td>
-                  <td role="cell">
-                    <span
-                      className="transaction-mobile-label"
-                      aria-hidden="true"
-                    >
-                      Batch
-                    </span>
-                    {row.batch_number}
-                  </td>
-                  <td
-                    role="cell"
-                    className={
-                      row.qty_change < 0 ? "transaction-out" : "transaction-in"
-                    }
-                  >
-                    <span
-                      className="transaction-mobile-label"
-                      aria-hidden="true"
-                    >
-                      Quantity
-                    </span>
-                    {row.qty_change > 0 ? "+" : ""}
-                    {row.qty_change}
-                  </td>
-                  <td role="cell">
-                    <span
-                      className="transaction-mobile-label"
-                      aria-hidden="true"
-                    >
-                      Destination or reason
-                    </span>
-                    {row.destination ?? row.reason ?? "—"}
-                  </td>
-                  <td role="cell">
-                    <span
-                      className="transaction-mobile-label"
-                      aria-hidden="true"
-                    >
-                      Performed by
-                    </span>
-                    {row.performed_by_name}
-                  </td>
-                </tr>
+          <label className="ops-field">
+            From
+            <input name="from" type="date" />
+          </label>
+          <label className="ops-field">
+            To
+            <input name="to" type="date" />
+          </label>
+          <label className="ops-field">
+            Type
+            <select name="type" aria-label="Type">
+              <option value="">All</option>
+              {Object.entries(types).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
               ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {data && data.meta.total > pageSize && (
-        <nav className="ops-pagination" aria-label="Transaction pages">
-          <button
-            disabled={page === 1}
-            onClick={() => {
-              setData(undefined);
-              setError("");
-              setPage(page - 1);
+            </select>
+          </label>
+          <ChoiceField
+            name="item_id"
+            label="Item"
+            choices={options?.items ?? []}
+            value={item}
+            onChange={(value) => {
+              setItem(value);
+              setBatch("");
             }}
+          />
+          <ChoiceField
+            name="batch_id"
+            label="Batch"
+            choices={(options?.batches ?? []).filter(
+              (entry) => !item || entry.item_id === item,
+            )}
+            value={batch}
+            onChange={setBatch}
+          />
+          <ChoiceField
+            name="performed_by"
+            label="Performed by"
+            choices={options?.users ?? []}
+          />
+          <button className="workspace-primary">Apply filters</button>
+        </form>
+        {optionsError && (
+          <p role="alert">
+            Could not load item, batch, and user choices.{" "}
+            <button
+              onClick={() => {
+                setOptionsError(false);
+                setOptionRevision((value) => value + 1);
+              }}
+            >
+              Retry choices
+            </button>
+          </p>
+        )}
+        {error && (
+          <p role="alert">
+            {error} <button onClick={reload}>Try again</button>
+          </p>
+        )}
+        {!data && !error && <LoadingRows label="transactions" />}
+        {data && data.data.length === 0 && (
+          <p className="ops-message">No transactions match these filters.</p>
+        )}
+        {data && data.data.length > 0 && (
+          <div
+            className="ops-table transaction-table"
+            tabIndex={0}
+            role="region"
+            aria-label="Transaction history table"
           >
-            Previous
-          </button>
-          <span>
-            Page {page} of {Math.ceil(data.meta.total / pageSize)}
-          </span>
-          <button
-            disabled={page * pageSize >= data.meta.total}
-            onClick={() => {
-              setData(undefined);
-              setError("");
-              setPage(page + 1);
-            }}
-          >
-            Next
-          </button>
-        </nav>
-      )}
+            <table role="table">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th scope="col" role="columnheader">
+                    Item
+                  </th>
+                  <th scope="col" role="columnheader">
+                    Date and time
+                  </th>
+                  <th scope="col" role="columnheader">
+                    Type
+                  </th>
+                  <th scope="col" role="columnheader">
+                    Batch
+                  </th>
+                  <th scope="col" role="columnheader">
+                    Quantity
+                  </th>
+                  <th scope="col" role="columnheader">
+                    Destination or reason
+                  </th>
+                  <th scope="col" role="columnheader">
+                    Performed by
+                  </th>
+                </tr>
+              </thead>
+              <tbody role="rowgroup">
+                {data.data.map((row) => (
+                  <tr role="row" key={row.id}>
+                    <th
+                      scope="row"
+                      role="rowheader"
+                      className="transaction-item"
+                    >
+                      <button
+                        className="ops-item"
+                        aria-expanded={selected === row.id}
+                        onClick={(event) => {
+                          detailTrigger.current = event.currentTarget;
+                          open(row.id);
+                        }}
+                      >
+                        {row.item_name}
+                      </button>
+                      <small>{row.sku}</small>
+                    </th>
+                    <td role="cell">
+                      <span
+                        className="transaction-mobile-label"
+                        aria-hidden="true"
+                      >
+                        Date and time
+                      </span>
+                      {formatClinicDateTime(row.occurred_at)}
+                    </td>
+                    <td role="cell">
+                      <span
+                        className="transaction-mobile-label"
+                        aria-hidden="true"
+                      >
+                        Type
+                      </span>
+                      {types[row.txn_type]}
+                    </td>
+                    <td role="cell">
+                      <span
+                        className="transaction-mobile-label"
+                        aria-hidden="true"
+                      >
+                        Batch
+                      </span>
+                      {row.batch_number}
+                    </td>
+                    <td
+                      role="cell"
+                      className={
+                        row.qty_change < 0
+                          ? "transaction-out"
+                          : "transaction-in"
+                      }
+                    >
+                      <span
+                        className="transaction-mobile-label"
+                        aria-hidden="true"
+                      >
+                        Quantity
+                      </span>
+                      {row.qty_change > 0 ? "+" : ""}
+                      {row.qty_change}
+                    </td>
+                    <td role="cell">
+                      <span
+                        className="transaction-mobile-label"
+                        aria-hidden="true"
+                      >
+                        Destination or reason
+                      </span>
+                      {row.destination ?? row.reason ?? "—"}
+                    </td>
+                    <td role="cell">
+                      <span
+                        className="transaction-mobile-label"
+                        aria-hidden="true"
+                      >
+                        Performed by
+                      </span>
+                      {row.performed_by_name}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {data && data.meta.total > pageSize && (
+          <nav className="ops-pagination" aria-label="Transaction pages">
+            <button
+              disabled={page === 1}
+              onClick={() => {
+                setData(undefined);
+                setError("");
+                setPage(page - 1);
+              }}
+            >
+              Previous
+            </button>
+            <span>
+              Page {page} of {Math.ceil(data.meta.total / pageSize)}
+            </span>
+            <button
+              disabled={page * pageSize >= data.meta.total}
+              onClick={() => {
+                setData(undefined);
+                setError("");
+                setPage(page + 1);
+              }}
+            >
+              Next
+            </button>
+          </nav>
+        )}
+      </div>
       {selected && (
         <section
           className="transaction-detail"
@@ -437,8 +444,10 @@ export default function Transactions({
               onClick={() => {
                 setSelected(undefined);
                 const trigger = detailTrigger.current;
-                if (trigger?.isConnected) trigger.focus();
-                else listRegion.current?.focus();
+                requestAnimationFrame(() => {
+                  if (trigger?.isConnected) trigger.focus();
+                  else listHeading.current?.focus();
+                });
                 setDetail(undefined);
                 setDetailError("");
                 setReversedId(undefined);
@@ -481,14 +490,12 @@ export default function Transactions({
                 </div>
                 <div>
                   <dt>Occurred</dt>
-                  <dd>{dateTime.format(new Date(detail.occurred_at))}</dd>
+                  <dd>{formatClinicDateTime(detail.occurred_at)}</dd>
                 </div>
                 {detail.reversal_audited_at && (
                   <div>
                     <dt>Audit log recorded</dt>
-                    <dd>
-                      {dateTime.format(new Date(detail.reversal_audited_at))}
-                    </dd>
+                    <dd>{formatClinicDateTime(detail.reversal_audited_at)}</dd>
                   </div>
                 )}
                 {detail.destination && (

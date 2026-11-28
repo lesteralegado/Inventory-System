@@ -19,10 +19,11 @@ async function mockWorkspace(
           id: "staff",
           full_name: "Staff",
           role: "ADMIN",
-          permissions: ["view", "move", "adjust", "import"],
+          permissions: ["view", "move", "adjust", "import", "users"],
           privacy_acknowledged_at: "2026-01-01",
         },
       });
+    if (path.endsWith("/users")) return route.fulfill({ json: [] });
     if (path.endsWith("/stock"))
       return route.fulfill({
         json: {
@@ -103,6 +104,10 @@ test("the installed shell shows read-only stock offline and refreshes on reconne
     page.getByText("You are offline. Connect to save changes."),
   ).toBeVisible();
   await expect(page.getByText(/Last updated/)).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Clinic", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("In stock", { exact: true })).toBeVisible();
   await expect(page.getByText(/Gloves/)).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Issue", exact: true }),
@@ -211,6 +216,7 @@ for (const width of [360, 768, 1440]) {
         ["Approvals", "Approvals"],
         ["Import items", "Import items"],
         ["Settings", "Clinic settings"],
+        ["Users", "Users"],
       ]) {
         const button = navigation.getByRole("button", {
           name: label,
