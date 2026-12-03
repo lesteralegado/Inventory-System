@@ -32,9 +32,10 @@ async function mockWorkspace(
       state.signedIn = false;
       return route.fulfill({ status: 204 });
     }
+    if (path.endsWith("/auth/login")) state.signedIn = true;
     if (path.endsWith("/auth/me") && !state.signedIn)
       return route.fulfill({ status: 401, json: {} });
-    if (path.endsWith("/auth/me"))
+    if (path.endsWith("/auth/me") || path.endsWith("/auth/login"))
       return route.fulfill({
         json: {
           id: "staff",
@@ -240,6 +241,110 @@ test("a late stock response from before the Issue cannot restore stale offline s
   await expect(page.getByText(/Updated stock is unavailable/)).toBeVisible();
   await expect(page.getByText("11 boxes", { exact: true })).toBeHidden();
 });
+
+test("an Issue confirmed after reconnect refreshes the offline snapshot", async ({
+  page,
+  context,
+}) => {
+  const state = { quantity: 11, signedIn: true };
+  await mockWorkspace(page, state);
+  await openStock(page);
+  await reviewIssue(page);
+
+  const confirmation = Promise.withResolvers<Route>();
+  await page.route("**/api/v1/issues", confirmation.resolve, { times: 1 });
+  await page.getByRole("button", { name: "Confirm issue" }).click();
+  const issueRequest = await confirmation.promise;
+
+  // Keep the in-flight HTTP response alive while the workspace remounts.
+  await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+  await expect(
+    page.getByText("You are offline. Connect to save changes."),
+  ).toBeVisible();
+  const earlierStock: Route[] = [];
+  let issueConfirmed = false;
+  await page.route("**/api/v1/stock?page=1", (route) => {
+    if (issueConfirmed) return route.fallback();
+    earlierStock.push(route);
+  });
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(
+    page.getByRole("heading", { name: "Clinic", exact: true }),
+  ).toBeVisible();
+  await expect.poll(() => earlierStock.length).toBeGreaterThan(0);
+
+  issueConfirmed = true;
+  state.quantity = 6;
+  const refreshed = page.waitForResponse("**/api/v1/stock?page=1", {
+    timeout: 5000,
+  });
+  await issueRequest.fulfill({ status: 201, json: [{ id: "txn-1" }] });
+  expect((await refreshed).ok()).toBe(true);
+  for (const route of earlierStock)
+    await route.fulfill({ json: glovesStock(11) });
+
+  await page.unrouteAll({ behavior: "wait" });
+  await context.setOffline(true);
+  await expect(page.getByText("6 boxes", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Last updated/)).toBeVisible();
+  await expect(page.getByText("11 boxes", { exact: true })).toBeHidden();
+});
+
+for (const signOutInAnotherTab of [false, true]) {
+  test(
+    signOutInAnotherTab
+      ? "an in-flight Issue cannot restore offline state after another tab signs out"
+      : "an in-flight Issue cannot restore offline state after signing out",
+    async ({ page, context }) => {
+      const state = { quantity: 11, signedIn: true };
+      await mockWorkspace(page, state);
+      await openStock(page);
+      const signOutPage = signOutInAnotherTab ? await context.newPage() : page;
+      if (signOutInAnotherTab) {
+        await mockWorkspace(signOutPage, state);
+        await openStock(signOutPage);
+      }
+      await reviewIssue(page);
+
+      const confirmation = Promise.withResolvers<Route>();
+      await page.route("**/api/v1/issues", confirmation.resolve, { times: 1 });
+      await page.getByRole("button", { name: "Confirm issue" }).click();
+      const issueRequest = await confirmation.promise;
+
+      await signOutPage.getByRole("button", { name: "Sign out" }).click();
+      await expect(
+        page.getByRole("heading", { name: "Sign in" }),
+      ).toBeVisible();
+      state.quantity = 20;
+      await page
+        .getByLabel("Email", { exact: true })
+        .fill("staff@example.test");
+      await page.getByLabel("Password", { exact: true }).fill("fixture-only");
+      await page.getByRole("button", { name: "Sign in" }).click();
+      await expect(
+        page.getByRole("heading", { name: "Clinic", exact: true }),
+      ).toBeVisible();
+
+      // Leave the original confirmation in flight while viewing the new
+      // session's cached stock.
+      await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+      const currentStock = page.getByText("20 boxes", { exact: true });
+      await expect(currentStock).toBeVisible();
+
+      const confirmed = page.waitForResponse("**/api/v1/issues");
+      await issueRequest.fulfill({ status: 201, json: [{ id: "txn-1" }] });
+      await (await confirmed).finished();
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          ),
+      );
+      await expect(currentStock).toBeVisible();
+      await expect(page.getByText(/Updated stock is unavailable/)).toBeHidden();
+    },
+  );
+}
 
 test("a rejected Issue preserves the offline stock snapshot", async ({
   page,

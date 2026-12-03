@@ -279,8 +279,8 @@ function ReceiptForm({
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [supplierError, setSupplierError] = useState("");
   const [draft, setDraft] = useState(pending?.draft);
-  const [confirmationError, setConfirmationError] = useState(
-    pending ? retryMessage : "",
+  const [confirmation, setConfirmation] = useState(
+    pending ? { message: retryMessage, pending: true } : undefined,
   );
   const reviewRegion = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -394,6 +394,7 @@ function ReceiptForm({
 
   async function confirm() {
     if (!draft || busy) return;
+    const retrying = receiptConfirmations.has(userId);
     const attempt = {
       draft,
       entry: { lineKeys, choices, fields, messages: [] },
@@ -409,22 +410,28 @@ function ReceiptForm({
         onSaved(saved);
       }
     } catch (error) {
-      if (!stillReviewing()) return;
-      if (
+      if (receiptConfirmations.get(userId) !== attempt) return;
+      const rejected =
         error instanceof ApiError &&
-        (error.status === 400 || error.status === 409) &&
-        error.fields.length
-      ) {
+        error.status !== undefined &&
+        error.status >= 400 &&
+        error.status < 500 &&
+        error.status !== 408;
+      if (rejected && !retrying) {
         receiptConfirmations.delete(userId);
-        setConfirmationError("");
-        setErrors(error.fields);
-        setDraft(undefined);
-      } else {
-        setConfirmationError(
-          error instanceof ApiError && error.status && error.status < 500
-            ? error.message + " " + retryMessage
-            : retryMessage,
-        );
+        if (!reviewRegion.current) return;
+        if (error.fields.length) {
+          setConfirmation(undefined);
+          setErrors(error.fields);
+          setDraft(undefined);
+        } else {
+          setConfirmation({ message: error.message, pending: false });
+        }
+      } else if (reviewRegion.current) {
+        setConfirmation({
+          message: rejected ? error.message + " " + retryMessage : retryMessage,
+          pending: true,
+        });
       }
     } finally {
       setBusy(false);
@@ -604,10 +611,16 @@ function ReceiptForm({
           <p className="receipt-total">
             Total value <strong>{total(draft.lines)}</strong>
           </p>
-          {confirmationError && <p role="alert">{confirmationError}</p>}
+          {confirmation && <p role="alert">{confirmation.message}</p>}
           <div className="receipt-controls">
-            {!confirmationError && (
-              <button disabled={busy} onClick={() => setDraft(undefined)}>
+            {!confirmation?.pending && (
+              <button
+                disabled={busy}
+                onClick={() => {
+                  setConfirmation(undefined);
+                  setDraft(undefined);
+                }}
+              >
                 Back to editing
               </button>
             )}
@@ -618,7 +631,7 @@ function ReceiptForm({
             >
               {busy
                 ? "Saving receipt…"
-                : confirmationError
+                : confirmation?.pending
                   ? "Retry confirmation"
                   : "Confirm receipt"}
             </button>
