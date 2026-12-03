@@ -1,7 +1,8 @@
 import { LoadingRows } from "./loading-rows.js";
 import {
   invalidateStockSnapshot,
-  hasStockSnapshot,
+  invalidateStockAfterIssue,
+  hasOfflineStockState,
   ConnectionBoundary,
   rememberStock,
 } from "./offline.js";
@@ -86,6 +87,7 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
   const [transactionId, setTransactionId] = useState<string>();
   const [approvalId, setApprovalId] = useState<string>();
   const [stockRevision, setStockRevision] = useState(0);
+  const [confirmedIssues, setConfirmedIssues] = useState(0);
   const [recentIssueDestinations, setRecentIssueDestinations] = useState<
     string[]
   >([]);
@@ -122,7 +124,7 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
     const request = new AbortController();
     void rememberStock(request.signal, clinicName).catch(() => {});
     return () => request.abort();
-  }, [signedIn, stockRevision, clinicName]);
+  }, [signedIn, stockRevision, clinicName, confirmedIssues]);
   function navigate(next: View) {
     setApprovalId(undefined);
     setSelectedBatchId(undefined);
@@ -193,7 +195,7 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
       })
       .catch((cause: unknown) => {
         if (request.signal.aborted) return;
-        if (!navigator.onLine || hasStockSnapshot())
+        if (!navigator.onLine || hasOfflineStockState())
           reportConnectionFailure(cause);
         setSessionUnavailable(true);
       })
@@ -446,6 +448,10 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
                           openTransaction={openTransaction}
                           initialItem={issueItem}
                           destinations={recentIssueDestinations}
+                          onConfirmed={() => {
+                            invalidateStockAfterIssue();
+                            setConfirmedIssues((count) => count + 1);
+                          }}
                           onDestination={(value) =>
                             setRecentIssueDestinations((recent) =>
                               [
