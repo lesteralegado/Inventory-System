@@ -46,6 +46,7 @@ jobs:
       - run: pnpm --filter @clinic-inventory/web exec playwright install --with-deps chromium
       - run: pnpm --filter @clinic-inventory/web exec playwright test
       - run: pnpm --filter @clinic-inventory/web exec playwright test --config playwright.offline.config.ts
+      - run: pnpm --filter @clinic-inventory/web exec playwright test --config playwright.receipts.config.ts
       - run: pnpm audit --prod --audit-level=high
   scan-image:
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'

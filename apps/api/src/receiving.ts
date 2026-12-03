@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 
 export interface ReceiptLine {
@@ -9,6 +10,7 @@ export interface ReceiptLine {
 }
 
 export interface ReceiptInput {
+  confirmation_id?: string;
   delivery_reference?: string | null;
   supplier_id?: string | null;
   received_on?: string;
@@ -26,6 +28,23 @@ export class ReceiptError extends Error {
   }
 }
 
+function receiptFingerprint(input: ReceiptInput) {
+  const reviewed = {
+    delivery_reference: input.delivery_reference ?? null,
+    supplier_id: input.supplier_id?.toLowerCase() ?? null,
+    received_on: input.received_on ?? null,
+    notes: input.notes ?? null,
+    lines: input.lines.map((line) => ({
+      item_id: line.item_id.toLowerCase(),
+      batch_number: line.batch_number,
+      expiry_date: line.expiry_date ?? null,
+      quantity: line.quantity,
+      unit_cost_centavos: line.unit_cost_centavos,
+    })),
+  };
+  return createHash("sha256").update(JSON.stringify(reviewed)).digest("hex");
+}
+
 const batchSource = `
   SELECT b.id, b.item_id, b.batch_number, b.expiry_date::text AS expiry_date,
     b.received_at, b.created_by, b.created_at, b.updated_at,
@@ -40,7 +59,8 @@ export function createReceiving(database: Pool) {
     connection: Pick<Pool, "query"> = database,
   ) {
     const { rows } = await connection.query(
-      `SELECT r.*, r.received_on::text AS received_on,
+      `SELECT r.id, r.delivery_reference, r.supplier_id, r.received_on::text AS received_on,
+         r.notes, r.line_count, r.received_by, r.created_at,
          s.name AS supplier_name, u.full_name AS receiver_name,
          COALESCE(lines.data, '[]'::jsonb) AS lines
        FROM receipts r
@@ -70,6 +90,35 @@ export function createReceiving(database: Pool) {
     const connection = await database.connect();
     try {
       await connection.query("BEGIN");
+      const confirmationId = input.confirmation_id?.toLowerCase();
+      const fingerprint = confirmationId ? receiptFingerprint(input) : null;
+      if (confirmationId) {
+        // Serialize this confirmation before checking the receipt or acquiring batch locks.
+        await connection.query(
+          "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+          [`receipt:${actorId}:${confirmationId}`],
+        );
+        const {
+          rows: [saved],
+        } = await connection.query<{
+          id: string;
+          confirmation_fingerprint: string;
+        }>(
+          "SELECT id, confirmation_fingerprint FROM receipts WHERE received_by = $1 AND confirmation_id = $2",
+          [actorId, confirmationId],
+        );
+        if (saved) {
+          if (saved.confirmation_fingerprint !== fingerprint)
+            throw new ReceiptError(
+              409,
+              "confirmation_id",
+              "This confirmation belongs to a different receipt. Review the delivery again.",
+            );
+          const result = await receipt(saved.id, connection);
+          await connection.query("COMMIT");
+          return { receiptIds: [saved.id], result };
+        }
+      }
       const { rows: dates } = await connection.query<{ today: string }>(
         "SELECT ((now() AT TIME ZONE 'Asia/Manila')::date)::text AS today",
       );
@@ -122,8 +171,10 @@ export function createReceiving(database: Pool) {
       for (let start = 0; start < input.lines.length; start += 50) {
         const lines = input.lines.slice(start, start + 50);
         const { rows: headers } = await connection.query<{ id: string }>(
-          `INSERT INTO receipts (delivery_reference, supplier_id, received_on, notes, received_by, line_count)
-             VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+          `INSERT INTO receipts (
+             delivery_reference, supplier_id, received_on, notes, received_by, line_count,
+             confirmation_id, confirmation_fingerprint
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
           [
             input.delivery_reference,
             input.supplier_id,
@@ -131,6 +182,8 @@ export function createReceiving(database: Pool) {
             input.notes,
             actorId,
             lines.length,
+            confirmationId,
+            fingerprint,
           ],
         );
         const receiptId = headers[0]!.id;

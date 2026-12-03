@@ -51,6 +51,7 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
       "0002_receiving",
       "0003_operational_stock",
       "0006_login_history",
+      "0007_receipt_confirmations",
     ]);
     await database.query(
       "INSERT INTO settings (id, clinic_name, dpo_name, dpo_email) VALUES (1, 'Test clinic', 'Clinic DPO', 'dpo@example.test')",
@@ -1098,6 +1099,116 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
     );
     const inactiveStock = await agent.get("/api/v1/stock?q=STK-8").expect(200);
     expect(inactiveStock.body.data).toEqual([]);
+  });
+
+  it("recovers the same receipt and ledger entries when confirmation is retried", async () => {
+    const email = "receipt-retry@example.test";
+    await database.query(
+      "INSERT INTO users (full_name,email,password_hash,role) VALUES ('Receiving clerk',$1,$2,'STAFF')",
+      [email, await hash(password)],
+    );
+    const {
+      rows: [item],
+    } = await database.query<{ id: string }>(
+      "INSERT INTO items (sku,name,category_id,unit) SELECT 'RETRY','Receipt retry item',id,'piece' FROM categories WHERE name='Medicines' RETURNING id",
+    );
+    const receiver = request.agent(
+      createApp({
+        checkDatabase: async () => true,
+        auth: {
+          database: applicationDatabase,
+          secret: randomUUID(),
+          secure: false,
+        },
+      }),
+    );
+    const login = await receiver
+      .post("/api/v1/auth/login")
+      .send({ email, password })
+      .expect(200);
+    const csrf = cookieValue(
+      login.headers["set-cookie"] as unknown as string[],
+      "csrf",
+    );
+    const line = {
+      item_id: item!.id,
+      batch_number: "RETRY",
+      expiry_date: "2099-01-01",
+      quantity: 4,
+      unit_cost_centavos: 1250,
+    };
+    const delivery = {
+      confirmation_id: randomUUID(),
+      delivery_reference: "DR-RETRY",
+      lines: [line],
+    };
+    const confirm = (confirmation: Record<string, unknown>) =>
+      receiver
+        .post("/api/v1/receipts")
+        .set("X-CSRF-Token", csrf)
+        .send(confirmation);
+
+    const [{ body: original }, { body: concurrent }] = await Promise.all([
+      confirm(delivery).expect(201),
+      confirm(delivery).expect(201),
+    ]);
+    expect(concurrent).toEqual(original);
+    const { body: recovered } = await confirm(delivery).expect(201);
+    expect(recovered).toEqual(original);
+    expect(recovered).not.toHaveProperty("confirmation_id");
+    expect(recovered).not.toHaveProperty("confirmation_fingerprint");
+
+    await receiver.post("/api/v1/receipts").send(delivery).expect(403);
+    const changed = await confirm({
+      ...delivery,
+      lines: [{ ...line, quantity: 5 }],
+    }).expect(409);
+    expect(changed.body.error).toMatchObject({
+      code: "CONFLICT",
+      details: [{ path: "confirmation_id" }],
+    });
+
+    const batchPath = "/api/v1/batches/" + original.lines[0].batch_id;
+    const secondDelivery = {
+      ...delivery,
+      confirmation_id: randomUUID(),
+      lines: [{ ...line, quantity: 2, unit_cost_centavos: 650 }],
+    };
+    const rejected = await confirm({
+      ...secondDelivery,
+      lines: [...secondDelivery.lines, { ...line, expiry_date: "2099-02-02" }],
+    }).expect(409);
+    expect(rejected.body.error.details).toMatchObject([
+      { path: "lines.1.expiry_date" },
+    ]);
+    expect((await receiver.get(batchPath).expect(200)).body).toMatchObject({
+      on_hand: 4,
+      weighted_average_cost_centavos: 1250,
+    });
+
+    const { body: another } = await confirm(secondDelivery).expect(201);
+    expect(another.id).not.toBe(original.id);
+    expect(another.lines[0]).toMatchObject({
+      batch_id: original.lines[0].batch_id,
+      unit_cost_centavos: 650,
+    });
+    expect((await confirm(delivery).expect(201)).body).toEqual(original);
+    expect((await receiver.get(batchPath).expect(200)).body).toMatchObject({
+      on_hand: 6,
+      weighted_average_cost_centavos: 1050,
+    });
+
+    const { body: history } = await receiver
+      .get("/api/v1/transactions")
+      .query({ item_id: item!.id, type: "RECEIVE" })
+      .expect(200);
+    expect(history.data).toHaveLength(2);
+    expect(history.data).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: original.lines[0].transaction_id }),
+        expect.objectContaining({ id: another.lines[0].transaction_id }),
+      ]),
+    );
   });
 
   it("receives all lines atomically, reuses batches, and keeps original unit costs", async () => {
