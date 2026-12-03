@@ -1,4 +1,3 @@
-import { createServer } from "node:http";
 import pg from "pg";
 import { fileURLToPath } from "node:url";
 import { createApp } from "./app.js";
@@ -20,7 +19,9 @@ const database = new pg.Pool({
   query_timeout: 2000,
 });
 database.on("error", () => console.error("Idle database connection failed"));
+let stopping = false;
 const app = createApp({
+  isShuttingDown: () => stopping,
   secureTransport: NODE_ENV !== "development",
   ...(NODE_ENV === "production" && {
     webRoot: fileURLToPath(new URL("../../web/dist", import.meta.url)),
@@ -37,21 +38,10 @@ const app = createApp({
   },
 });
 
-let stopping = false;
-const server = createServer((request, response) => {
-  if (stopping) {
-    response.writeHead(503, {
-      Connection: "close",
-      "Content-Type": "application/json",
-      "Cache-Control": "no-store",
-    });
-    response.end(
-      '{"error":{"code":"SERVICE_UNAVAILABLE","message":"Service is restarting"}}',
-    );
-    return;
-  }
-  app(request, response);
-}).listen(port, NODE_ENV === "production" ? "0.0.0.0" : "127.0.0.1");
+const server = app.listen(
+  port,
+  NODE_ENV === "production" ? "0.0.0.0" : "127.0.0.1",
+);
 
 function stop() {
   if (stopping) return;

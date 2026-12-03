@@ -12,12 +12,14 @@ export function createApp({
   webRoot,
   trustProxy = "loopback",
   secureTransport = false,
+  isShuttingDown,
 }: {
   checkDatabase: () => Promise<boolean>;
   auth?: { database: Pool; secret: string; secure: boolean };
   webRoot?: string;
   trustProxy?: string | number;
   secureTransport?: boolean;
+  isShuttingDown?: () => boolean;
 }) {
   const app = express();
   app.disable("x-powered-by");
@@ -36,6 +38,18 @@ export function createApp({
   app.use((_request, response, next) => {
     response.set("X-Request-ID", randomUUID());
     next();
+  });
+  app.use((_request, response, next) => {
+    if (!isShuttingDown?.()) return next();
+    response
+      .set({ "Cache-Control": "no-store", Connection: "close" })
+      .status(503)
+      .json({
+        error: {
+          code: "SERVICE_UNAVAILABLE",
+          message: "Service is restarting",
+        },
+      });
   });
   app.get("/api/v1/health", async (_request, response) => {
     const healthy = await checkDatabase().catch(() => {

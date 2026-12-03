@@ -144,7 +144,7 @@ describe.skipIf(!databaseUrl || process.platform === "win32")(
           expect(login.status).toBe(200);
           const cookies = login.headers
             .getSetCookie()
-            .map((cookie) => cookie.split(";")[0]);
+            .map((cookie) => cookie.split(";", 1)[0] ?? "");
           const session = cookies.find((cookie) => cookie.startsWith("sid="));
           const csrf = cookies.find((cookie) => cookie.startsWith("csrf="));
           expect(Boolean(session && csrf)).toBe(true);
