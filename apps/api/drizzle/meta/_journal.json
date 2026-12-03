@@ -57,6 +57,13 @@
       "when": 1795478400001,
       "tag": "0007_receipt_confirmations",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796256000000,
+      "tag": "0008_aggregate_batch_stock_before_join",
+      "breakpoints": true
     }
   ]
 }

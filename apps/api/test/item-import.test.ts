@@ -38,6 +38,7 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
       "0005_transaction_reversals",
       "0006_login_history",
       "0007_receipt_confirmations",
+      "0008_aggregate_batch_stock_before_join",
     ]);
     await database.query(
       "INSERT INTO users (full_name,email,password_hash,role,privacy_acknowledged_at) VALUES ('Import manager','import@example.test',$1,'MANAGER',now()), ('Clinic viewer','import-viewer@example.test',$1,'VIEWER',now()), ('Clinic staff','issue-staff@example.test',$1,'STAFF',now())",
