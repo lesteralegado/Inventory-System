@@ -23,7 +23,7 @@ import {
 } from "./accounts.js";
 import { clearMovementDrafts } from "./movement-drafts.js";
 import { GlobalItemSearch } from "./scanner.js";
-import { api, reportConnectionFailure } from "./forms.js";
+import { api, reportApiFailure, reportConnectionFailure } from "./forms.js";
 import "./operations.css";
 import "./workspace.css";
 import { WorkspaceNavigation, type View } from "./workspace-navigation.js";
@@ -182,6 +182,7 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
           }
           setUser(account);
         } else if (!request.signal.aborted) {
+          reportApiFailure(response);
           if (response.status === 401 || response.status === 403) {
             invalidateStockSnapshot();
           } else {
@@ -252,6 +253,7 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
         }),
       });
       if (!response.ok) {
+        reportApiFailure(response);
         if (response.status === 403) {
           const failure: { error?: { code?: string } } | null = await response
             .json()
@@ -300,8 +302,10 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
         method: "POST",
         headers: { "X-CSRF-Token": csrf },
       });
-      if (!response.ok && response.status !== 401)
+      if (!response.ok && response.status !== 401) {
+        reportApiFailure(response);
         throw new Error("Logout failed");
+      }
       changeAccount(null);
       setRetrySignIn(false);
       setError("");
