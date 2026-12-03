@@ -404,9 +404,10 @@ test("the installed shell shows read-only stock offline and refreshes on reconne
   await page.unrouteAll({ behavior: "wait" });
   await context.setOffline(true);
   await page.reload();
-  await expect(
-    page.getByText("You are offline. Connect to save changes."),
-  ).toBeVisible();
+  const offlineStatus = page.getByRole("status").filter({
+    hasText: "You are offline. Connect to save changes.",
+  });
+  await expect(offlineStatus).toBeVisible();
   await expect(page.getByText(/Last updated/)).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Clinic", exact: true }),
@@ -431,9 +432,7 @@ test("the installed shell shows read-only stock offline and refreshes on reconne
   await mockWorkspace(page, state);
   await context.setOffline(false);
   await expect(page.getByText("12 boxes")).toBeVisible();
-  await expect(
-    page.getByText("You are offline. Connect to save changes."),
-  ).toBeHidden();
+  await expect(offlineStatus).toBeHidden();
 });
 test("the offline snapshot expires at 30 minutes, including after reload", async ({
   page,

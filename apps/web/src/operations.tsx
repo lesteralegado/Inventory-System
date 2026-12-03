@@ -359,6 +359,7 @@ export function Alerts({
     `/alerts?page=${page}${type ? "&type=" + type : ""}`,
     api<Page<Alert>>,
   );
+  const total = result.data?.meta.total;
   return (
     <section className="ops-view alerts-view">
       <h2>Stock alerts</h2>
@@ -379,6 +380,11 @@ export function Alerts({
           ))}
         </select>
       </label>
+      <span className="visually-hidden" role="status">
+        {total === undefined
+          ? ""
+          : `${total} matching stock ${total === 1 ? "alert" : "alerts"}`}
+      </span>
       {result.data ? (
         <>
           <AlertList alerts={result.data.data} openItem={openItem} />

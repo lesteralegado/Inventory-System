@@ -167,11 +167,24 @@ test("staff open stock alerts and open an exact item from global search on a pho
   await page.route("**/api/v1/settings", (route) =>
     route.fulfill({ json: { clinic_name: "Demo Clinic" } }),
   );
-  await page.route("**/api/v1/alerts?*", (route) =>
-    route.fulfill({
-      json: { data: [alert], meta: { page: 1, page_size: 25, total: 1 } },
-    }),
-  );
+  await page.route("**/api/v1/alerts?*", (route) => {
+    const type = new URL(route.request().url()).searchParams.get("type");
+    const data =
+      type === "NEAR_EXPIRY"
+        ? [
+            {
+              ...alert,
+              type: "NEAR_EXPIRY",
+              batch_id: "batch",
+              batch_number: "G-2027",
+              expiry_date: "2027-01-15",
+            },
+          ]
+        : [alert];
+    return route.fulfill({
+      json: { data, meta: { page: 1, page_size: 25, total: data.length } },
+    });
+  });
   await page.route("**/api/v1/categories?*", (route) =>
     route.fulfill({
       json: {
@@ -266,13 +279,27 @@ test("staff open stock alerts and open an exact item from global search on a pho
   await page.screenshot({ path: info.outputPath("stock-phone.png") });
   await navigation.getByRole("button", { name: "Dashboard" }).click();
   await page.getByRole("button", { name: "Low stock 1" }).click();
-  await expect(page.getByLabel("Alert type")).toHaveValue("LOW");
+  const type = page.getByLabel("Alert type");
+  await expect(type).toHaveValue("LOW");
+  await expect(page.getByRole("status")).toHaveText("1 matching stock alert");
+  await expect(
+    page.getByRole("listitem").filter({ hasText: "Gloves" }),
+  ).toContainText("Low stock");
+  await type.selectOption("NEAR_EXPIRY");
+  const batchAlert = page.getByRole("button", {
+    name: "Gloves, batch G-2027, Near expiry",
+  });
+  await batchAlert.press("Enter");
+  const detail = page.getByRole("region", { name: "Stock item details" });
+  await expect(detail.getByText(/G-2027.*8 on hand/)).toBeFocused();
+  await detail.getByRole("button", { name: "Close item" }).press("Enter");
+  await expect(batchAlert).toBeFocused();
   const globalSearch = page.getByRole("searchbox", {
     name: "Search inventory by name, SKU or barcode",
   });
   await globalSearch.fill("G-1");
   await globalSearch.press("Enter");
-  await expect(page.getByText(/G-2027.*8 on hand/)).toBeVisible();
+  await expect(detail.getByText(/G-2027.*8 on hand/)).toBeVisible();
   expect(
     await page.locator("body").evaluate((body) => body.scrollWidth),
   ).toBeLessThanOrEqual(360);
@@ -384,7 +411,15 @@ test("staff review a delivery before saving and can reopen the receipt", async (
   await page.getByLabel("Batch number").fill("G-1");
   await page.getByLabel("Quantity").fill("3");
   await page.getByLabel("Unit cost (PHP)").fill("12.50");
-  await page.getByRole("button", { name: "Review receipt" }).click();
+  const review = page.getByRole("button", { name: "Review receipt" });
+  await review.press("Enter");
+  const reviewRegion = page.getByRole("region", { name: "Review receipt" });
+  await expect(reviewRegion).toBeFocused();
+  await reviewRegion
+    .getByRole("button", { name: "Back to editing" })
+    .press("Enter");
+  await expect(review).toBeFocused();
+  await review.press("Enter");
   expect(submitted).toBe(false);
   await expect(page.getByText("₱37.50", { exact: true })).toBeVisible();
   expect(
@@ -394,10 +429,10 @@ test("staff review a delivery before saving and can reopen the receipt", async (
     path: info.outputPath("receipt-review-phone.png"),
     fullPage: true,
   });
-  await page.getByRole("button", { name: "Confirm receipt" }).click();
+  await page.getByRole("button", { name: "Confirm receipt" }).press("Enter");
   await expect(
     page.getByRole("heading", { name: "Receipt DR-1" }),
-  ).toBeVisible();
+  ).toBeFocused();
   await page.reload();
   await expect(
     page.getByRole("heading", { name: "Receipt DR-1" }),
@@ -526,14 +561,29 @@ test("sign-in distinguishes service, credential, lockout, and rate-limit failure
     route.fulfill({ status: 401 }),
   );
   let status = 503;
-  await page.route("**/api/v1/auth/login", (route) =>
-    route.fulfill({ status }),
-  );
+  const releaseResponse = Promise.withResolvers<void>();
+  await page.route("**/api/v1/auth/login", async (route) => {
+    await releaseResponse.promise;
+    return route.fulfill({ status });
+  });
   await page.goto("/");
   await page.getByLabel("Email", { exact: true }).fill("viewer@example.test");
   await page.getByLabel("Password", { exact: true }).fill("test-input");
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Sign in", exact: true })
+    .press("Enter");
+  try {
+    await expect(page.getByRole("status")).toHaveText("Signing in");
+    await expect(
+      page.getByRole("button", { name: /Signing in/ }),
+    ).toBeFocused();
+  } finally {
+    releaseResponse.resolve();
+  }
   await expect(page.getByRole("alert")).toContainText("service is unavailable");
+  await expect(
+    page.getByRole("button", { name: "Retry sign-in" }),
+  ).toBeFocused();
   status = 401;
   await page.getByRole("button", { name: "Retry sign-in" }).click();
   await expect(page.getByRole("alert")).toContainText(
@@ -624,10 +674,25 @@ test("a viewer signs in and reaches the dashboard without stock actions", async 
       path: info.outputPath("sign-in-" + width + ".png"),
     });
   }
-  await page.getByLabel("Email").fill("viewer@example.test");
-  await page.getByLabel("Password").fill("fixture-password-only");
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.keyboard.press("Tab");
+  const email = page.getByLabel("Email");
+  await expect(email).toBeFocused();
+  await email.fill("viewer@example.test");
+  await page.keyboard.press("Tab");
+  const password = page.getByLabel("Password", { exact: true });
+  await expect(password).toBeFocused();
+  await password.fill("fixture-password-only");
+  await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("button", { name: "Show password" }),
+  ).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Sign in" })).toBeFocused();
+  await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+  await expect(
+    page.getByRole("main", { name: "Inventory workspace" }),
+  ).toBeFocused();
   for (const action of ["Receive", "Issue", "Adjust", "Users"]) {
     await expect(page.getByText(action, { exact: true })).toHaveCount(0);
   }
