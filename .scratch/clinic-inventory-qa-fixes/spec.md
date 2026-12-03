@@ -1,6 +1,6 @@
 # Clinic Inventory QA fixes
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## Problem Statement
 
