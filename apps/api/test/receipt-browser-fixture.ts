@@ -1,7 +1,6 @@
 import { hash } from "@node-rs/argon2";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { readFile } from "node:fs/promises";
 import type { Server } from "node:http";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
@@ -27,17 +26,7 @@ export async function withReceiptBrowserFixture(
   });
   let server: Server | undefined;
   try {
-    const journal: { entries: { tag: string }[] } = JSON.parse(
-      await readFile(
-        new URL("../drizzle/meta/_journal.json", import.meta.url),
-        "utf8",
-      ),
-    );
-    await initializeTestSchema(
-      database,
-      schema,
-      journal.entries.map(({ tag }) => tag),
-    );
+    await initializeTestSchema(database, schema);
     const email = "receipt-browser@example.test";
     const password = randomUUID();
     await database.query(

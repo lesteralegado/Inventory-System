@@ -2,6 +2,8 @@
 
 **What to build:** Deploying a new API version gives a request already in progress time to finish safely and releases the retiring instance’s database connections.
 
+**Type:** task
+
 **Blocked by:** None (can start immediately)
 
 **Status:** resolved

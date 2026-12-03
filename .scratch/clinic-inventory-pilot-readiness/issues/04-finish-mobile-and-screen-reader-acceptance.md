@@ -2,6 +2,8 @@
 
 **What to build:** Clinic staff can identify the installed app on Android and use the core workflows with assistive technology.
 
+**Type:** task
+
 **Blocked by:** None (can start immediately)
 
 **Status:** ready-for-human

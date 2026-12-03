@@ -100,11 +100,14 @@ record. [Pilot release runbook](../pilot-release.md).
    a corresponding recorded event leaves that surface unverified.
    [Render logs](https://render.com/docs/logging),
    [Supabase logs](https://supabase.com/docs/guides/observability/logs).
-4. The browser application emits its safe 5xx event to the local console.
-   Verify the approved browser error collector separately with the same test.
-   Record the receiving project, persisted event, and its safe fields. The
-   ticket stays open while browser collection or any required provider log
-   surface remains unverified.
+4. The browser mirrors the 5xx event to the local console and submits the
+   status and optional request ID to the same-origin diagnostics intake.
+   The intake accepts the configured app origin, validates the fields and
+   emits the fixed `browser_api_failure` category into the application log.
+   Verify the event in the application log and retained destination. Record
+   the receiving project, persisted event, and observed fields. Verify
+   uptime alerting independently so the operator receives an alert if the
+   API process and diagnostics intake are both unreachable.
 
 ## Retention evidence
 

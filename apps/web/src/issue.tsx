@@ -137,15 +137,16 @@ function IssueForm({
   const reviewRegion = useRef<HTMLElement>(null);
   const reviewButton = useRef<HTMLButtonElement>(null);
   const resumeEditing = useRef(false);
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
+    if (busy) return;
     if (review) {
       reviewRegion.current?.focus();
     } else if (resumeEditing.current) {
       resumeEditing.current = false;
       reviewButton.current?.focus();
     }
-  }, [review]);
-  const [busy, setBusy] = useState(false);
+  }, [busy, review]);
   const [error, setError] = useState(restored?.warning ?? "");
   useEffect(() => {
     if (!busy && item && focusDestination.current) {
@@ -344,6 +345,7 @@ function IssueForm({
         setSearch("");
       } catch (error) {
         if (!isCurrentSession()) return;
+        resumeEditing.current = true;
         setReview(undefined);
         if (chosen) {
           try {

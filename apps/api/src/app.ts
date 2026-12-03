@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { ErrorRequestHandler } from "express";
 import type { Pool } from "pg";
 import { createAuth } from "./auth.js";
+import { browserDiagnostics } from "./browser-diagnostics.js";
 
 export function createApp({
   checkDatabase,
@@ -23,6 +24,7 @@ export function createApp({
 }) {
   const app = express();
   app.disable("x-powered-by");
+  if (auth?.secure) app.set("trust proxy", trustProxy);
   app.use(
     helmet({
       contentSecurityPolicy: {
@@ -65,7 +67,7 @@ export function createApp({
       db: healthy ? "ok" : "unavailable",
     });
   });
-  if (auth?.secure) app.set("trust proxy", trustProxy);
+  app.use("/api/_diagnostics", browserDiagnostics());
   app.use(
     "/api/v1",
     auth

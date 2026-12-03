@@ -4,8 +4,17 @@ import type { Pool } from "pg";
 export async function initializeTestSchema(
   database: Pool,
   schema: string,
-  migrations: readonly string[],
+  migrations?: readonly string[],
 ) {
+  if (!migrations) {
+    const journal: { entries: { tag: string }[] } = JSON.parse(
+      await readFile(
+        new URL("../drizzle/meta/_journal.json", import.meta.url),
+        "utf8",
+      ),
+    );
+    migrations = journal.entries.map(({ tag }) => tag);
+  }
   const connection = await database.connect();
   try {
     await connection.query("BEGIN");

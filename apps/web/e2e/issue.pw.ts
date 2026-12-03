@@ -83,6 +83,17 @@ for (const scanner of ["USB", "camera"]) {
           },
         ],
       });
+      if (scanner === "USB" && writes === 1) {
+        return route.fulfill({
+          status: 409,
+          json: {
+            error: {
+              code: "CONFLICT",
+              message: "Stock changed. Review again.",
+            },
+          },
+        });
+      }
       return route.fulfill({
         status: 201,
         json: [{ id: "txn-1" }, { id: "txn-2" }],
@@ -194,7 +205,15 @@ for (const scanner of ["USB", "camera"]) {
     ).toBeVisible();
     expect(writes).toBe(0);
     await expect(page.getByText("Total to issue")).toContainText("5 box");
-    await page.getByRole("button", { name: "Confirm issue" }).press("Enter");
+    const confirm = page.getByRole("button", { name: "Confirm issue" });
+    await confirm.press("Enter");
+    if (scanner === "USB") {
+      await expect(page.getByRole("alert")).toContainText("Stock changed.");
+      await expect(review).toBeFocused();
+      await review.press("Enter");
+      await expect(reviewRegion).toBeFocused();
+      await confirm.press("Enter");
+    }
     await expect(page.getByRole("status")).toContainText("Issued 5 box");
     await expect(
       page.getByRole("group", { name: "Issued 5 box." }),
@@ -202,6 +221,6 @@ for (const scanner of ["USB", "camera"]) {
     await expect(
       page.getByRole("button", { name: "View transaction 1" }),
     ).toBeVisible();
-    expect(writes).toBe(1);
+    expect(writes).toBe(scanner === "USB" ? 2 : 1);
   });
 }

@@ -25,11 +25,20 @@ export function reportApiFailure(response: Response) {
     /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
       requestId,
     );
-  console.error({
-    event: "browser_api_failure",
+  const failure = {
     status: response.status,
     ...(serverRequestId ? { requestId } : {}),
-  });
+  };
+  console.error({ event: "browser_api_failure", ...failure });
+  void fetch("/api/_diagnostics", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(failure),
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+    redirect: "error",
+    keepalive: true,
+  }).catch(() => {});
 }
 
 export async function api<T>(

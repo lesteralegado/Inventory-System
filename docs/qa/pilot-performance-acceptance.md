@@ -85,3 +85,25 @@ The 29 PostgreSQL API tests passed on the combined cursor changes. Report tests 
 ## Web assets
 
 The rehearsal image served 250,683 bytes of main JS (79,094 gzip), 458,296 bytes of lazy scanner JS (118,422 gzip), and 27,639 bytes of main CSS (5,838 gzip). These are compressed file-size measurements from the image. The API changes in this rehearsal did not modify the web build.
+
+## Readiness recheck on 2026-12-03
+
+Migration `0008_aggregate_batch_stock_before_join` sums transactions by batch before joining the batch records. Its covering index supported an index-only scan. In representative PostgreSQL plans the broad batch aggregate took about 137 ms before the change, 74 ms after the view rewrite, and 49 ms with the new index. Comparing the before and after batch and item balances in both directions with `EXCEPT ALL` returned no differences on all three fixtures, including batches with zero on hand.
+
+The HTTP experiments used PostgreSQL 15.20 and the same four-session workload and 20 measured requests per case. The last standard and build-plan repeats used the production image at `8d23c7b`. Earlier repeats applied the same migration SQL and used the baseline image. Each listed run completed all 240 measured requests.
+
+| Fixture | Run | Cases below 300 ms p95 | Slowest p95 |
+| --- | --- | ---: | ---: |
+| 500 items, 100,000 transactions | Last repeat | 12/12 | 240.6 ms |
+| Standard 10,000 items, 200,000 transactions | First | 9/12 | 416.3 ms |
+| Standard 10,000 items, 200,000 transactions | Second | 0/12 | 959 ms |
+| Standard 10,000 items, 200,000 transactions | Third | 0/12 | 878.3 ms |
+| Standard 10,000 items, 200,000 transactions | Fourth | 2/12 | 1,059.9 ms |
+| 10,000 items, 200,000 transactions, 50,000 adjustments | First | 12/12 | 175.3 ms |
+| 10,000 items, 200,000 transactions, 50,000 adjustments | Second | 12/12 | 160 ms |
+
+The standard fixture failed the repeat-run gate. The last two runs varied across both broad list queries and selective SKU or single-item history lookups. The source of the end-to-end variation remains unverified. The deployment latency target remains open.
+
+The last export run on the adjusted fixture delivered all 200,000 rows and 53,794,411 bytes for each of the three concurrent transaction downloads in 21.2–23.0 seconds. The adjustment CSV returned 50,000 details and two reason summaries. Both export formats passed the BOM and formula-safety checks. Two export rehearsals produced six transaction export audit entries and two adjustment export audit entries. The API process peak was 208,044 KiB. Valuation returned 10,000 rows totaling 192,802,600 centavos. Usage returned 10,000 rows and expiry returned 12,000.
+
+At 360 px on emulated 4G, the Stock view opened in 914 ms and the one-unit Issue workflow completed in 1,796 ms on the standard large fixture and the `8d23c7b` image. This check used a disposable database, and the Issue ran after the list and export measurements. [Browser rehearsal](../../apps/web/e2e/check-pilot-browser.mjs)

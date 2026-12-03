@@ -10,6 +10,12 @@ test("sign-in reports operational failures without recording private request or 
   const cookie = "synthetic-session-cookie";
   const patientId = "synthetic-patient-id";
   const events: unknown[] = [];
+  const reported: unknown[] = [];
+  await page.route("**/api/_diagnostics", async (route) => {
+    expect(await route.request().headerValue("cookie")).toBeNull();
+    reported.push(route.request().postDataJSON());
+    await route.fulfill({ status: 204 });
+  });
   page.on("console", async (message) => {
     if (message.type() !== "error" || message.args().length === 0) return;
     events.push(
@@ -42,6 +48,7 @@ test("sign-in reports operational failures without recording private request or 
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("Check your email");
   expect(events).toEqual([]);
+  expect(reported).toEqual([]);
 
   status = 503;
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
@@ -58,4 +65,7 @@ test("sign-in reports operational failures without recording private request or 
       { event: "browser_api_failure", status: 503, requestId },
       { event: "browser_api_failure", status: 503 },
     ]);
+  await expect
+    .poll(() => reported)
+    .toEqual([{ status: 503, requestId }, { status: 503 }]);
 });

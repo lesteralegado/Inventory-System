@@ -2,7 +2,6 @@ import { hash } from "@node-rs/argon2";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { readFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
@@ -88,17 +87,7 @@ describe.skipIf(!databaseUrl || process.platform === "win32")(
       }
 
       try {
-        const journal: { entries: { tag: string }[] } = JSON.parse(
-          await readFile(
-            new URL("../drizzle/meta/_journal.json", import.meta.url),
-            "utf8",
-          ),
-        );
-        await initializeTestSchema(
-          database,
-          schema,
-          journal.entries.map(({ tag }) => tag),
-        );
+        await initializeTestSchema(database, schema);
         const email = "shutdown@example.test";
         const password = randomUUID();
         await database.query(

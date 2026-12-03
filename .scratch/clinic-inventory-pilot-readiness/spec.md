@@ -1,6 +1,6 @@
 # Clinic Inventory pilot readiness
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 ## Problem Statement
 
