@@ -518,7 +518,7 @@ test("a manager creates an item and finds it through the catalog", async ({
   await expect(page.getByText("No batches recorded.")).toBeVisible();
 });
 
-test("sign-in distinguishes service and credential failures and keeps the email editable", async ({
+test("sign-in distinguishes service, credential, lockout, and rate-limit failures", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 360, height: 800 });
@@ -550,6 +550,48 @@ test("sign-in distinguishes service and credential failures and keeps the email 
     .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
     .analyze();
   expect(result.violations).toEqual([]);
+
+  status = 423;
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    "Account temporarily locked",
+  );
+
+  status = 429;
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    "Too many sign-in attempts",
+  );
+});
+
+test("sign-in explains an address mismatch and keeps the email editable", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/auth/me", (route) =>
+    route.fulfill({ status: 401 }),
+  );
+  let code = "ORIGIN_MISMATCH";
+  await page.route("**/api/v1/auth/login", (route) =>
+    route.fulfill({ status: 403, json: { error: { code } } }),
+  );
+  await page.goto("/");
+  const email = page.getByLabel("Email", { exact: true });
+  const signIn = page.getByRole("button", { name: "Sign in", exact: true });
+  await email.fill("viewer@example.test");
+  await page.getByLabel("Password", { exact: true }).fill("test-input");
+  await signIn.click();
+  await expect(page.getByRole("alert")).toContainText(
+    "Open the app using the link provided by your clinic",
+  );
+  await expect(email).toHaveValue("viewer@example.test");
+  await email.fill("clerk@example.test");
+  await expect(email).toHaveValue("clerk@example.test");
+
+  code = "FORBIDDEN";
+  await signIn.click();
+  await expect(page.getByRole("alert")).toContainText(
+    "Check your email and password",
+  );
 });
 
 test("a viewer signs in and reaches the dashboard without stock actions", async ({

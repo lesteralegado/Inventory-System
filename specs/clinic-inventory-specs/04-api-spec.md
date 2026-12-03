@@ -38,6 +38,8 @@ Standard error codes: `VALIDATION_ERROR` (400), `UNAUTHENTICATED` (401), `FORBID
 | POST | /auth/totp/setup | ADMIN, MANAGER | Returns secret and QR URI (FR-AUTH-007). |
 | POST | /auth/totp/verify | ADMIN, MANAGER | Body: `{ code }`. |
 
+If the login request includes an `Origin` that differs from `APP_URL`, the API returns HTTP 403 with `error.code` set to `ORIGIN_MISMATCH`. The request is rejected before authentication or session creation.
+
 ## 3. Users (ADMIN)
 
 | Method | Path | Description |

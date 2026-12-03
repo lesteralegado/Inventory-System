@@ -32,14 +32,16 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
     connectionString: databaseUrl,
     options: "-c search_path=" + schema + " -c role=inventory_app",
   });
-  const app = createApp({
-    checkDatabase: async () => true,
-    auth: {
-      database: applicationDatabase,
-      secret: randomUUID(),
-      secure: false,
-    },
-  });
+  const createTestApp = () =>
+    createApp({
+      checkDatabase: async () => true,
+      auth: {
+        database: applicationDatabase,
+        secret: randomUUID(),
+        secure: false,
+      },
+    });
+  const app = createTestApp();
   const password = "fixture-password-only";
 
   beforeAll(async () => {
@@ -143,6 +145,23 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
         .status,
     ).toBe(204);
     expect((await agent.get("/api/v1/auth/me")).status).toBe(401);
+  });
+
+  it("reports an origin mismatch without signing the user in", async () => {
+    vi.stubEnv("APP_URL", "http://127.0.0.1:5174");
+    try {
+      const agent = request.agent(createTestApp());
+      const response = await agent
+        .post("/api/v1/auth/login")
+        .set("Origin", "http://localhost:5174")
+        .send({ email: "viewer@example.test", password })
+        .expect(403);
+      expect(response.body.error.code).toBe("ORIGIN_MISMATCH");
+      expect(response.headers["set-cookie"]).toBeUndefined();
+      await agent.get("/api/v1/auth/me").expect(401);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("locks an account after five incorrect passwords", async () => {
