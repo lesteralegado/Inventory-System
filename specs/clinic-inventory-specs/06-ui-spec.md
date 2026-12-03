@@ -64,6 +64,7 @@ The account menu includes **My profile**, where a user can view and correct thei
 - Batch number autocompletes from existing batches of the selected item to prevent typos. A new batch number is accepted with a confirmation.
 - Expired expiry date shows a blocking error.
 - Save shows a summary (lines, total value) and a confirm step.
+- If confirmation is interrupted, keep the reviewed delivery available to retry in the same signed-in tab. A retry recovers the saved Receipt or completes the delivery if it did not save.
 - After success: show the created receipt with an option to print.
 
 ### 3.7 Issue stock

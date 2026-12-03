@@ -126,7 +126,10 @@ export function createAuth(database: Pool, secret: string, secure: boolean) {
       const origin = req.get("Origin");
       if (origin && origin !== process.env.APP_URL) {
         res.status(403).json({
-          error: { code: "FORBIDDEN", message: "Unexpected request origin" },
+          error: {
+            code: "ORIGIN_MISMATCH",
+            message: "Unexpected request origin",
+          },
         });
         return;
       }

@@ -2,13 +2,7 @@ import { lookupItem, ScanButton } from "./scanner.js";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { api, ApiError } from "./forms.js";
 import { clinicDateInput, formatClinicDate } from "./clinic-dates.js";
-import {
-  DraftRecovery,
-  forgetMovement,
-  movementDrafts,
-  needsLedgerCheck,
-  saveMovement,
-} from "./movement-drafts.js";
+import { DraftRecovery, movementDrafts } from "./movement-drafts.js";
 import "./receiving.css";
 
 interface ItemOption {
@@ -40,6 +34,8 @@ interface ReceiptDraft {
   notes: string;
   lines: DraftLine[];
 }
+type ReviewedReceipt = ReceiptDraft & { confirmation_id: string };
+
 interface ReceiptLine extends Pick<
   DraftLine,
   "batch_number" | "quantity" | "unit_cost_centavos"
@@ -68,6 +64,13 @@ interface ReceiptEntry {
   fields: Record<string, string>;
 }
 const receiptEntries = movementDrafts<ReceiptEntry>();
+type RestoredReceipt = Awaited<ReturnType<typeof restoreReceipt>>;
+const receiptConfirmations = movementDrafts<{
+  draft: ReviewedReceipt;
+  entry: RestoredReceipt;
+}>();
+const retryMessage =
+  "Receipt confirmation is pending. Retry to recover or save this delivery.";
 
 async function restoreReceipt(entry: ReceiptEntry) {
   const choices: Record<number, LineChoice | undefined> = {};
@@ -208,12 +211,13 @@ export default function Receiving({
     <DraftRecovery
       key={userId}
       title="Receive stock"
-      saved={receiptEntries.get(userId)}
-      checkHistory={needsLedgerCheck(userId, "receipt")}
-      discard={() => {
-        receiptEntries.delete(userId);
-        forgetMovement(userId, "receipt");
-      }}
+      saved={
+        receiptConfirmations.has(userId)
+          ? undefined
+          : receiptEntries.get(userId)
+      }
+      checkHistory={false}
+      discard={() => receiptEntries.delete(userId)}
       restore={restoreReceipt}
     >
       {(restored) => (
@@ -239,18 +243,20 @@ function ReceiptForm({
   initialChoice,
 }: {
   userId: string;
-  restored?: Awaited<ReturnType<typeof restoreReceipt>>;
+  restored?: RestoredReceipt;
   onSaved: (receipt: SavedReceipt) => void;
   initialChoice?: LineChoice;
 }) {
-  const [lineKeys, setLineKeys] = useState(restored?.lineKeys ?? [1]);
+  const [pending] = useState(() => receiptConfirmations.get(userId));
+  const entry = pending?.entry ?? restored;
+  const [lineKeys, setLineKeys] = useState(entry?.lineKeys ?? [1]);
   const nextKey = useRef(Math.max(...lineKeys) + 1);
   const [fields, setFields] = useState<Record<string, string>>(
-    restored?.fields ?? {},
+    entry?.fields ?? {},
   );
   const [choices, setChoices] = useState<
     Record<number, LineChoice | undefined>
-  >(() => restored?.choices ?? { 1: initialChoice });
+  >(() => entry?.choices ?? { 1: initialChoice });
   useEffect(() => {
     const itemIds: Record<number, string> = {};
     for (const key of lineKeys) {
@@ -272,7 +278,10 @@ function ReceiptForm({
   }
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [supplierError, setSupplierError] = useState("");
-  const [draft, setDraft] = useState<ReceiptDraft>();
+  const [draft, setDraft] = useState(pending?.draft);
+  const [confirmation, setConfirmation] = useState(
+    pending ? { message: retryMessage, pending: true } : undefined,
+  );
   const reviewRegion = useRef<HTMLElement>(null);
   useEffect(() => {
     if (draft) reviewRegion.current?.focus();
@@ -374,6 +383,7 @@ function ReceiptForm({
     setErrors(errors);
     if (errors.length) return;
     setDraft({
+      confirmation_id: crypto.randomUUID(),
       delivery_reference: read(fields, "reference"),
       supplier_id: read(fields, "supplier") || null,
       received_on: read(fields, "received-on"),
@@ -384,28 +394,45 @@ function ReceiptForm({
 
   async function confirm() {
     if (!draft || busy) return;
+    const retrying = receiptConfirmations.has(userId);
+    const attempt = {
+      draft,
+      entry: { lineKeys, choices, fields, messages: [] },
+    };
+    receiptConfirmations.set(userId, attempt);
+    const stillReviewing = () =>
+      receiptConfirmations.get(userId) === attempt && reviewRegion.current;
     setBusy(true);
     try {
-      onSaved(
-        await saveMovement(userId, "receipt", () =>
-          api<SavedReceipt>("/receipts", "POST", draft),
-        ),
-      );
+      const saved = await api<SavedReceipt>("/receipts", "POST", draft);
+      if (stillReviewing()) {
+        receiptConfirmations.delete(userId);
+        onSaved(saved);
+      }
     } catch (error) {
-      setErrors(
-        error instanceof ApiError && error.fields.length
-          ? error.fields
-          : [
-              {
-                path: "",
-                message:
-                  error instanceof Error
-                    ? error.message
-                    : "Unable to save receipt.",
-              },
-            ],
-      );
-      setDraft(undefined);
+      if (receiptConfirmations.get(userId) !== attempt) return;
+      const rejected =
+        error instanceof ApiError &&
+        error.status !== undefined &&
+        error.status >= 400 &&
+        error.status < 500 &&
+        error.status !== 408;
+      if (rejected && !retrying) {
+        receiptConfirmations.delete(userId);
+        if (!reviewRegion.current) return;
+        if (error.fields.length) {
+          setConfirmation(undefined);
+          setErrors(error.fields);
+          setDraft(undefined);
+        } else {
+          setConfirmation({ message: error.message, pending: false });
+        }
+      } else if (reviewRegion.current) {
+        setConfirmation({
+          message: rejected ? error.message + " " + retryMessage : retryMessage,
+          pending: true,
+        });
+      }
     } finally {
       setBusy(false);
     }
@@ -584,16 +611,29 @@ function ReceiptForm({
           <p className="receipt-total">
             Total value <strong>{total(draft.lines)}</strong>
           </p>
+          {confirmation && <p role="alert">{confirmation.message}</p>}
           <div className="receipt-controls">
-            <button disabled={busy} onClick={() => setDraft(undefined)}>
-              Back to editing
-            </button>
+            {!confirmation?.pending && (
+              <button
+                disabled={busy}
+                onClick={() => {
+                  setConfirmation(undefined);
+                  setDraft(undefined);
+                }}
+              >
+                Back to editing
+              </button>
+            )}
             <button
               className="workspace-primary"
               disabled={busy}
               onClick={() => void confirm()}
             >
-              {busy ? "Saving receipt…" : "Confirm receipt"}
+              {busy
+                ? "Saving receipt…"
+                : confirmation?.pending
+                  ? "Retry confirmation"
+                  : "Confirm receipt"}
             </button>
           </div>
         </section>

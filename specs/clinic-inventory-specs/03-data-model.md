@@ -91,6 +91,8 @@ to it.
 | notes | text NULL | |
 | received_by | uuid FK users NOT NULL | |
 | line_count | int NOT NULL | Number of positions reserved for the confirmed receipt's lines |
+| confirmation_id | uuid NULL | Client-generated UUID, unique per receiving user when present |
+| confirmation_fingerprint | text NULL | SHA-256 digest of the validated receipt fields. Present when the confirmation UUID is supplied |
 
 ### transactions
 Immutable ledger of all stock changes.

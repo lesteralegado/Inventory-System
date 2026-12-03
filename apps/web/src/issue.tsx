@@ -2,6 +2,7 @@ import { lookupItem, ScanButton } from "./scanner.js";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { ItemDetail } from "./catalog.js";
 import { api, ApiError } from "./forms.js";
+import { captureStockSession, invalidateStockAfterIssue } from "./offline.js";
 import { clinicDateInput, formatClinicDate } from "./clinic-dates.js";
 import {
   DraftRecovery,
@@ -299,6 +300,7 @@ function IssueForm({
 
   function confirm() {
     if (!review || !item) return;
+    const isCurrentSession = captureStockSession();
     void run(async () => {
       try {
         const result = await saveMovement(userId, "issue", () =>
@@ -314,6 +316,8 @@ function IssueForm({
             ),
           }),
         );
+        if (!isCurrentSession()) return;
+        invalidateStockAfterIssue();
         onDestination(review.destination);
         issueDrafts.delete(userId);
         setFields(emptyFields);
@@ -328,6 +332,7 @@ function IssueForm({
         setItem(undefined);
         setSearch("");
       } catch (error) {
+        if (!isCurrentSession()) return;
         setReview(undefined);
         if (chosen) {
           try {

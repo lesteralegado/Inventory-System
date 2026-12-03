@@ -38,6 +38,8 @@ Standard error codes: `VALIDATION_ERROR` (400), `UNAUTHENTICATED` (401), `FORBID
 | POST | /auth/totp/setup | ADMIN, MANAGER | Returns secret and QR URI (FR-AUTH-007). |
 | POST | /auth/totp/verify | ADMIN, MANAGER | Body: `{ code }`. |
 
+If the login request includes an `Origin` that differs from `APP_URL`, the API returns HTTP 403 with `error.code` set to `ORIGIN_MISMATCH`. The request is rejected before authentication or session creation.
+
 ## 3. Users (ADMIN)
 
 | Method | Path | Description |
@@ -97,6 +99,7 @@ Batches are created through receiving, not directly.
 
 ```json
 {
+  "confirmation_id": "55190280-9a9a-42eb-9dec-a0528840d0d0",
   "delivery_reference": "DR-2026-0412",
   "supplier_id": "uuid",
   "received_on": "2026-11-20",
@@ -114,6 +117,10 @@ Batches are created through receiving, not directly.
 ```
 
 Response `201`: receipt summary with created batch IDs and transaction IDs. All lines commit or none do. A confirmed Receipt and its RECEIVE transactions are immutable; corrections use transaction reversals.
+
+Clients may generate an optional UUID `confirmation_id` for each reviewed delivery. If the confirmation outcome is unknown, the same signed-in user can repeat the request with the same UUID and fields. The first successful request commits the Receipt, its RECEIVE transactions, and the Batch cost changes together. A replay returns the original Receipt and transaction IDs with `201` and leaves the ledger unchanged. Concurrent copies produce one Receipt. If the first request never commits, a valid retry can create the Receipt.
+
+Reusing a committed confirmation UUID with different validated fields returns `409 CONFLICT` on `confirmation_id` and saves nothing. Use a fresh UUID for a separate delivery, even if its delivery reference and Batch match a previous Receipt. Every submission still requires authentication, receiving permission, and CSRF validation. If the UUID is omitted, each successful request creates a new Receipt.
 
 Receipts accept 1 to 50 lines. The date defaults to today in Asia/Manila. An expiry date is required for items that track expiry and must be today or later. Field-specific errors identify the zero-based line index (for example, `lines.2.expiry_date`).
 
