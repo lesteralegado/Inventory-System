@@ -1112,16 +1112,7 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
     } = await database.query<{ id: string }>(
       "INSERT INTO items (sku,name,category_id,unit) SELECT 'RETRY','Receipt retry item',id,'piece' FROM categories WHERE name='Medicines' RETURNING id",
     );
-    const receiver = request.agent(
-      createApp({
-        checkDatabase: async () => true,
-        auth: {
-          database: applicationDatabase,
-          secret: randomUUID(),
-          secure: false,
-        },
-      }),
-    );
+    const receiver = request.agent(createTestApp());
     const login = await receiver
       .post("/api/v1/auth/login")
       .send({ email, password })

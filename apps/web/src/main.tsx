@@ -1,10 +1,9 @@
 import { LoadingRows } from "./loading-rows.js";
 import {
   invalidateStockSnapshot,
-  invalidateStockAfterIssue,
   hasOfflineStockState,
   ConnectionBoundary,
-  rememberStock,
+  watchStock,
 } from "./offline.js";
 import {
   lazy,
@@ -87,7 +86,6 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
   const [transactionId, setTransactionId] = useState<string>();
   const [approvalId, setApprovalId] = useState<string>();
   const [stockRevision, setStockRevision] = useState(0);
-  const [confirmedIssues, setConfirmedIssues] = useState(0);
   const [recentIssueDestinations, setRecentIssueDestinations] = useState<
     string[]
   >([]);
@@ -121,10 +119,8 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
   }, [signedIn]);
   useEffect(() => {
     if (!signedIn) return;
-    const request = new AbortController();
-    void rememberStock(request.signal, clinicName).catch(() => {});
-    return () => request.abort();
-  }, [signedIn, stockRevision, clinicName, confirmedIssues]);
+    return watchStock(clinicName);
+  }, [signedIn, stockRevision, clinicName]);
   function navigate(next: View) {
     setApprovalId(undefined);
     setSelectedBatchId(undefined);
@@ -459,10 +455,6 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
                           openTransaction={openTransaction}
                           initialItem={issueItem}
                           destinations={recentIssueDestinations}
-                          onConfirmed={() => {
-                            invalidateStockAfterIssue();
-                            setConfirmedIssues((count) => count + 1);
-                          }}
                           onDestination={(value) =>
                             setRecentIssueDestinations((recent) =>
                               [

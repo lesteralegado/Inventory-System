@@ -6,9 +6,11 @@ import { clearMovementDrafts } from "./movement-drafts.js";
 const key = "clinic-stock-snapshot";
 const invalidationKey = "clinic-stock-invalidated";
 const snapshotChanged = "clinic:stock-snapshot-changed";
+const issueConfirmed = "clinic:stock-issue-confirmed";
 const awaitingIssueRefresh = "awaiting-issue-refresh";
 const lifetime = 30 * 60 * 1000;
 let issueRevision = 0;
+let sessionRevision = 0;
 type Row = {
   sku: string;
   name: string;
@@ -49,11 +51,17 @@ export function invalidateStockAfterIssue() {
   issueRevision++;
   clearStockSnapshot();
   writeStockState(awaitingIssueRefresh);
+  window.dispatchEvent(new Event(issueConfirmed));
+}
+
+function clearStockSession() {
+  sessionRevision++;
+  clearStockSnapshot();
+  clearMovementDrafts();
 }
 
 export function invalidateStockSnapshot() {
-  clearStockSnapshot();
-  clearMovementDrafts();
+  clearStockSession();
   try {
     localStorage.setItem(invalidationKey, crypto.randomUUID());
   } catch {
@@ -69,13 +77,33 @@ function snapshotGeneration() {
   }
 }
 
-export async function rememberStock(signal: AbortSignal, clinicName: string) {
+export function captureStockSession() {
+  const revision = sessionRevision;
   const generation = snapshotGeneration();
+  return () =>
+    revision === sessionRevision && generation === snapshotGeneration();
+}
+
+export function watchStock(clinicName: string) {
+  let request: AbortController;
+  function refresh() {
+    request?.abort();
+    request = new AbortController();
+    void rememberStock(request.signal, clinicName).catch(() => {});
+  }
+  window.addEventListener(issueConfirmed, refresh);
+  refresh();
+  return () => {
+    window.removeEventListener(issueConfirmed, refresh);
+    request.abort();
+  };
+}
+
+async function rememberStock(signal: AbortSignal, clinicName: string) {
+  const isCurrentSession = captureStockSession();
   const revision = issueRevision;
   const isCurrent = () =>
-    !signal.aborted &&
-    generation === snapshotGeneration() &&
-    revision === issueRevision;
+    !signal.aborted && isCurrentSession() && revision === issueRevision;
   const { data, meta } = await api<{ data: Row[]; meta: { total: number } }>(
     "/stock?page=1",
     "GET",
@@ -235,10 +263,7 @@ export function ConnectionBoundary({
       setOnline(false);
     }
     function invalidate(event: StorageEvent) {
-      if (event.key === invalidationKey) {
-        clearStockSnapshot();
-        clearMovementDrafts();
-      }
+      if (event.key === invalidationKey) clearStockSession();
     }
     window.addEventListener("storage", invalidate);
     window.addEventListener(connectionLost, disconnect);
