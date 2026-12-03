@@ -5,7 +5,10 @@ import { clearMovementDrafts } from "./movement-drafts.js";
 
 const key = "clinic-stock-snapshot";
 const invalidationKey = "clinic-stock-invalidated";
+const snapshotChanged = "clinic:stock-snapshot-changed";
+const awaitingIssueRefresh = "awaiting-issue-refresh";
 const lifetime = 30 * 60 * 1000;
+let issueRevision = 0;
 type Row = {
   sku: string;
   name: string;
@@ -33,6 +36,21 @@ export function clearStockSnapshot() {
   }
 }
 
+function writeStockState(value: string) {
+  try {
+    sessionStorage.setItem(key, value);
+  } catch {
+    // The browser may disable storage.
+  }
+  window.dispatchEvent(new Event(snapshotChanged));
+}
+
+export function invalidateStockAfterIssue() {
+  issueRevision++;
+  clearStockSnapshot();
+  writeStockState(awaitingIssueRefresh);
+}
+
 export function invalidateStockSnapshot() {
   clearStockSnapshot();
   clearMovementDrafts();
@@ -53,6 +71,11 @@ function snapshotGeneration() {
 
 export async function rememberStock(signal: AbortSignal, clinicName: string) {
   const generation = snapshotGeneration();
+  const revision = issueRevision;
+  const isCurrent = () =>
+    !signal.aborted &&
+    generation === snapshotGeneration() &&
+    revision === issueRevision;
   const { data, meta } = await api<{ data: Row[]; meta: { total: number } }>(
     "/stock?page=1",
     "GET",
@@ -60,13 +83,14 @@ export async function rememberStock(signal: AbortSignal, clinicName: string) {
     signal,
   ).catch((cause: unknown) => {
     if (
+      isCurrent() &&
       cause instanceof ApiError &&
       (cause.status === 401 || cause.status === 403)
     )
       invalidateStockSnapshot();
     throw cause;
   });
-  if (signal.aborted || generation !== snapshotGeneration()) return;
+  if (!isCurrent()) return;
   const snapshot: Snapshot = {
     clinicName,
     updated: Date.now(),
@@ -79,17 +103,14 @@ export async function rememberStock(signal: AbortSignal, clinicName: string) {
     })),
     total: meta.total,
   };
-  try {
-    sessionStorage.setItem(key, JSON.stringify(snapshot));
-  } catch {
-    // The browser may disable storage.
-  }
+  writeStockState(JSON.stringify(snapshot));
 }
 
-function readSnapshot() {
+function readStockState(): Snapshot | typeof awaitingIssueRefresh | undefined {
   try {
     const raw = sessionStorage.getItem(key);
     if (!raw) return undefined;
+    if (raw === awaitingIssueRefresh) return awaitingIssueRefresh;
     const snapshot = JSON.parse(raw) as Snapshot;
     if (Date.now() - snapshot.updated < lifetime) return snapshot;
   } catch {
@@ -99,25 +120,32 @@ function readSnapshot() {
   return undefined;
 }
 
-export function hasStockSnapshot() {
-  return Boolean(readSnapshot());
+export function hasOfflineStockState() {
+  return Boolean(readStockState());
 }
 
 function OfflineStock() {
-  const [snapshot, setSnapshot] = useState(readSnapshot);
+  const [stock, setStock] = useState(readStockState);
+  const snapshot = stock === awaitingIssueRefresh ? undefined : stock;
   useEffect(() => {
     const invalidate = (event: StorageEvent) => {
-      if (event.key === invalidationKey) setSnapshot(undefined);
+      if (event.key === invalidationKey) setStock(undefined);
     };
+    const update = () => setStock(readStockState());
     window.addEventListener("storage", invalidate);
-    return () => window.removeEventListener("storage", invalidate);
+    window.addEventListener(snapshotChanged, update);
+    update();
+    return () => {
+      window.removeEventListener("storage", invalidate);
+      window.removeEventListener(snapshotChanged, update);
+    };
   }, []);
   useEffect(() => {
     if (!snapshot) return;
     const timeout = window.setTimeout(
       () => {
         clearStockSnapshot();
-        setSnapshot(undefined);
+        setStock(undefined);
       },
       Math.max(0, snapshot.updated + lifetime - Date.now()),
     );
@@ -170,6 +198,11 @@ function OfflineStock() {
               <p>No active items in this snapshot.</p>
             )}
           </>
+        ) : stock === awaitingIssueRefresh ? (
+          <p>
+            Updated stock is unavailable. Reconnect to load stock after your
+            confirmed issue.
+          </p>
         ) : (
           <p>Connect to load the latest stock.</p>
         )}

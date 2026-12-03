@@ -43,6 +43,7 @@ type IssueProps = {
   initialItem?: ItemDetail;
   canOverrideExpiry: boolean;
   destinations: string[];
+  onConfirmed: () => void;
   onDestination: (value: string) => void;
 };
 
@@ -115,6 +116,7 @@ function IssueForm({
   canOverrideExpiry,
   destinations,
   onDestination,
+  onConfirmed,
   restored,
 }: IssueProps & { restored?: Awaited<ReturnType<typeof restoreIssue>> }) {
   const [item, setItem] = useState<Item | undefined>(initialItem);
@@ -314,6 +316,7 @@ function IssueForm({
             ),
           }),
         );
+        onConfirmed();
         onDestination(review.destination);
         issueDrafts.delete(userId);
         setFields(emptyFields);
