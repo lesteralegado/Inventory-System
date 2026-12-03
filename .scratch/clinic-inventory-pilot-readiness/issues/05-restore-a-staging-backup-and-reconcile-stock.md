@@ -11,3 +11,7 @@
 - [ ] Record backup timestamp, recovery point, duration and exact reconciliation against the 24-hour recovery point and eight-hour restore targets.
 
 See the [pilot readiness specification](../spec.md).
+
+## Progress
+
+A disposable local PostgreSQL restore matched every on-hand quantity to the manifest from the same snapshot. Health and authenticated sign-in passed. Staging backup policy and the isolated staging restore still need release evidence. [Restore evidence](../../../docs/qa/pilot-restore-acceptance.md)
