@@ -13,6 +13,7 @@ const text = (length: number) =>
     .optional();
 const emptyQuery = z.strictObject({});
 const receipt = z.strictObject({
+  confirmation_id: z.uuid().optional(),
   delivery_reference: text(200),
   supplier_id: z.uuid().nullable().optional(),
   received_on: z.iso.date().optional(),
