@@ -135,8 +135,15 @@ function IssueForm({
   }>();
   const [review, setReview] = useState<Review>();
   const reviewRegion = useRef<HTMLElement>(null);
+  const reviewButton = useRef<HTMLButtonElement>(null);
+  const resumeEditing = useRef(false);
   useEffect(() => {
-    if (review) reviewRegion.current?.focus();
+    if (review) {
+      reviewRegion.current?.focus();
+    } else if (resumeEditing.current) {
+      resumeEditing.current = false;
+      reviewButton.current?.focus();
+    }
   }, [review]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(restored?.warning ?? "");
@@ -164,6 +171,10 @@ function IssueForm({
     unit: string;
     ids: string[];
   }>();
+  const successRegion = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (success) successRegion.current?.focus();
+  }, [success]);
   const chosen = batches.find((batch) => batch.id === batchId);
   const today = clinicDateInput();
   const isExpired = (batch: Batch) =>
@@ -356,8 +367,16 @@ function IssueForm({
         </p>
       )}
       {success && (
-        <div className="ops-message" role="status">
-          Issued {success.quantity} {success.unit}.
+        <div
+          className="ops-message"
+          role="group"
+          aria-labelledby="issue-result"
+          tabIndex={-1}
+          ref={successRegion}
+        >
+          <div id="issue-result" role="status">
+            Issued {success.quantity} {success.unit}.
+          </div>
           <ul>
             {success.ids.map((id, index) => (
               <li key={id}>
@@ -571,6 +590,7 @@ function IssueForm({
                 ))}
               <button
                 className="workspace-primary"
+                ref={reviewButton}
                 disabled={expired && !canOverrideExpiry}
               >
                 Review issue
@@ -642,7 +662,13 @@ function IssueForm({
             </strong>
           </p>
           <div className="issue-actions">
-            <button disabled={busy} onClick={() => setReview(undefined)}>
+            <button
+              disabled={busy}
+              onClick={() => {
+                resumeEditing.current = true;
+                setReview(undefined);
+              }}
+            >
               Back to issue
             </button>
             <button

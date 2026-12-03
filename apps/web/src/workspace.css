@@ -495,7 +495,8 @@ body {
   font-size: 0.875rem;
 }
 
-.sign-in-status {
+.sign-in-status,
+.visually-hidden {
   position: absolute;
   inline-size: 1px;
   block-size: 1px;
@@ -588,11 +589,12 @@ body {
   font-weight: 600;
 }
 
-:is(.inventory-app, .inventory-auth) .workspace-primary:hover:not(:disabled) {
+:is(.inventory-app, .inventory-auth)
+  .workspace-primary:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--deep-green);
 }
 
-.inventory-auth button:disabled {
+.inventory-auth button:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.55;
   cursor: default;
 }
