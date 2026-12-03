@@ -256,6 +256,17 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
         }),
       });
       if (!response.ok) {
+        if (response.status === 403) {
+          const failure: { error?: { code?: string } } | null = await response
+            .json()
+            .catch(() => null);
+          if (failure?.error?.code === "ORIGIN_MISMATCH") {
+            setError(
+              "Clinic Inventory is configured for a different address. Open the app using the link provided by your clinic, or ask the person who set it up for the correct address.",
+            );
+            return;
+          }
+        }
         setRetrySignIn(response.status >= 500);
         setError(
           response.status === 423
