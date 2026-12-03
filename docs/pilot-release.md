@@ -33,7 +33,7 @@ For each phase, record time, operator role, deploy ID, full SHA, health and pass
 ### Roll back and return to the candidate
 
 1. After the initial candidate passes, select **Rollback** on the reviewed Render deploy to rehearse the application rollback. Confirm the resulting live deploy ID and SHA. Keep forward-applied migrations in place and verify the rollback's database and runtime role. Repeat health, passive, and authenticated checks. [Render rollback](https://render.com/docs/rollbacks)
-2. Deploy the same verified candidate SHA again and repeat the checks on the resulting live deploy. Record all three phases and leave the candidate live for clinic review when all pass. Production promotion requires clinic release approval.
+2. If the rollback build predates graceful shutdown, pause staging writes and wait for in-flight operations to finish before switching versions. Deploy the same verified candidate SHA again and repeat the checks on the resulting live deploy. Record all three phases and leave the candidate live for clinic review when all pass. Production promotion requires clinic release approval.
 3. If the schema is unhealthy at any point, pause writes and use the reviewed forward fix or bring up an isolated recovery target from the verified backup. Reconcile preserved ledger rows and any writes since the recovery point before approving a database cutover. [Restore drill](#reconcile-a-staged-restore)
 
 ## Rehearse container and performance checks
