@@ -2,15 +2,39 @@
 
 ## Deploy the same candidate
 
-The deployment contract is one non-root Node container serving the built web app and API, with a separate managed PostgreSQL database. The selected staging service is [Render](https://clinic-inventory-system.onrender.com/) with Supabase PostgreSQL. The staging process uses the Node 26 and Drizzle migration decision recorded in the [specification questions](../specs/clinic-inventory-specs/QUESTIONS.md).
+The deployment contract is one non-root Node container serving the built web app and API, with a separate managed PostgreSQL database. The selected staging service is [Render](https://clinic-inventory-system.onrender.com/) with a test-only Supabase database. The staging process uses Node 26 and Drizzle. [Specification decision](../specs/clinic-inventory-specs/QUESTIONS.md)
 
-CI publishes the verified image to GitHub Container Registry with the full commit SHA on successful pushes to `main`. Record the exact image SHA before staging verification. The current Render service builds from the linked Git commit, so match its deployed commit to the candidate image's revision. Use the Dockerfile's default startup command. Run schema migrations from the candidate checkout with pnpm. Production promotion requires clinic release approval.
+### Prepare the release
 
-1. Record the candidate Git SHA, the previous live SHA, the migration review, and a verified backup. Identify the Render rollback target before deployment.
-2. With the schema owner connection in the current shell's `DATABASE_URL`, run `pnpm --filter @clinic-inventory/api migrate` from the candidate checkout. Stop the rollout if migration fails. Remove the owner connection from the shell afterward.
-3. Run the image from the same commit, with `NODE_ENV=production`, the provider's `PORT`, a runtime `DATABASE_URL` with `inventory_app` role membership, a `SESSION_SECRET` of at least 64 characters, and `APP_URL` set to the exact HTTPS origin. The web process performs no schema migrations. Keep staging and production secrets and databases separate.
-4. In Render, set the HTTP health check to `/api/v1/health`. For changes that need a migration, coordinate the deploy after the migration and before allowing traffic. Record the candidate shown as live in **Deploys**, the health status, and the output of `node scripts/check-release-security.mjs <staging-origin>`. [Render deployments](https://render.com/docs/deploys) · [Render health checks](https://render.com/docs/health-checks)
-5. Exercise sign-in, receiving, issuing, alerts, and transaction history using approved staging data. Record the result and release SHA. In case of an application failure, roll back to the previous compatible image or commit. For a schema failure, use the reviewed forward fix or the recovery plan for the affected release.
+1. In Render Settings, set **Auto-Deploy** to **Off** before the release commit can trigger a build. Check **Deploys** for queued or running deploys and resolve them before proceeding. Keep manual deployment in place to preserve migration-before-deploy ordering. [Render deployments](https://render.com/docs/deploys)
+2. Record the full candidate SHA and its successful main CI run, including the dependency audit, secret scan, image scan, and GHCR publication. Save the SHA-tagged image and registry digest from the publication log. Render currently builds from Git, so the **Deploys** commit must match the verified image revision. Record the current live deploy ID and full SHA separately. [CI workflow](../.github/workflows/ci.yml)
+3. Identify the previous successful Render build to use for rollback. Confirm its artifact is still available, and verify its saved start command, health path and environment point to the intended staging service and database. Check the code and rehearse the previous version against the resulting schema before deploying. During a rolling deploy both versions can use that schema. If the previous build cannot serve it, stop and prepare a compatible version or migration plan. [Render rollback behavior](https://render.com/docs/rollbacks)
+4. Confirm the Supabase project is test-only. Review pending migrations from the candidate checkout, including `0007_receipt_confirmations` if pending and `0008_aggregate_batch_stock_before_join` when present. Migration 0007 adds nullable receipt confirmation fields and a partial index. Migration 0008 adds the `transactions_batch_quantity_idx` index and changes the aggregation inside `v_batch_stock` while retaining the view's output columns. Schedule the index build in the staging release window since it can block ledger writes. Record the compatibility check for the selected rollback version. Take or verify an immediately preceding backup and record its timestamp, identifier, and recovery procedure. [Restore drill](#reconcile-a-staged-restore)
+5. Verify the service uses the Dockerfile's default startup, the restricted `DATABASE_URL` with `inventory_app` role membership, `NODE_ENV=production`, the provider's `PORT`, a `SESSION_SECRET` of at least 64 characters, and `APP_URL` set to the exact HTTPS origin. Connect with the runtime login to confirm it can read and append ledger and audit rows and lacks `UPDATE`, `DELETE` and `TRUNCATE` privileges on those tables. Verify `/api/v1/health` is configured as the Render HTTP health path and record the effective shutdown delay. Allow the API's 25-second drain to finish within that delay. [Render health checks](https://render.com/docs/health-checks), [Render graceful shutdown](https://render.com/docs/deploys#graceful-shutdown)
+
+### Apply migrations and deploy
+
+1. From the exact candidate checkout, use Node 26 and `pnpm install --frozen-lockfile`. With the schema owner connection in that shell's `DATABASE_URL`, run `pnpm --filter @clinic-inventory/api migrate`. Record the applied migration IDs and completion time. Clear the owner connection from the shell when finished. If migration fails, stop the rollout and use the reviewed forward fix or recovery procedure.
+2. In Render **Deploys**, select **Manual Deploy → Deploy a specific commit** and enter the full candidate SHA. Start this step only after migrations and role verification succeed. Record the new deploy ID, full SHA, live time and HTTP 200 from `/api/v1/health`. Run `node scripts/check-release-security.mjs <staging-origin>` and keep its result with the deploy record. [Render manual deployment](https://render.com/docs/deploys#deploying-a-specific-commit)
+3. Complete the authenticated checks below on the live candidate. If the build is healthy but the smoke check fails, roll back to the reviewed version. Record the failed step and request ID when available.
+
+### Verify authenticated workflows
+
+Use a fresh browser session and an approved synthetic manager account, item, batch label and destination. Use a unique batch label for each phase. Run these checks on the initial candidate, on the rolled-back release, and after returning to the candidate.
+
+1. Sign in and confirm the authenticated workspace loads.
+2. Record starting stock for the synthetic SKU. Receive two units into the labeled batch and confirm that stock rises by two.
+3. Issue one unit from that batch to the synthetic destination and confirm that stock is one unit above the starting count. If a confirmation response is interrupted, check Transaction history before retrying.
+4. Open Alerts. Verify the expected result for the seeded synthetic alert item and its matching dashboard count.
+5. Filter Transaction history for the smoke batch and confirm exactly one Receipt of two units and one Issue of one unit. After switching versions, confirm that the previous phase's smoke transactions and quantities are still visible before creating the next batch.
+
+For each phase, record time, operator role, deploy ID, full SHA, health and passive-check result, synthetic batch label, stock counts and the outcome of each authenticated check. Preserve the ledger. When cleanup is needed, use the normal reversal workflow for synthetic movements. Keep credentials, cookies, connection strings and personal data out of the record. [Deployment smoke criteria](../specs/clinic-inventory-specs/09-deployment.md#5-release-checklist)
+
+### Roll back and return to the candidate
+
+1. After the initial candidate passes, select **Rollback** on the reviewed Render deploy to rehearse the application rollback. Confirm the resulting live deploy ID and SHA. Keep forward-applied migrations in place and verify the rollback's database and runtime role. Repeat health, passive, and authenticated checks. [Render rollback](https://render.com/docs/rollbacks)
+2. Deploy the same verified candidate SHA again and repeat the checks on the resulting live deploy. Record all three phases and leave the candidate live for clinic review when all pass. Production promotion requires clinic release approval.
+3. If the schema is unhealthy at any point, pause writes and use the reviewed forward fix or bring up an isolated recovery target from the verified backup. Reconcile preserved ledger rows and any writes since the recovery point before approving a database cutover. [Restore drill](#reconcile-a-staged-restore)
 
 ## Rehearse container and performance checks
 

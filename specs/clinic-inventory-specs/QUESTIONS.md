@@ -169,3 +169,10 @@ Agents log unresolved ambiguities here. Format:
 - Question:
 - Option chosen (temporary):
 - Owner to confirm:
+
+## 2026-12-03: Render deployment ordering
+
+- Spec reference: Deployment sections 3 and 4, and pilot readiness ticket 06.
+- Question: How should staging start only after CI verification and owner-applied migrations when Render can deploy automatically after a Git push?
+- Option chosen (temporary): Keep Render staging deployments manual. Verify the candidate SHA's main CI run and image publication, apply migrations using the schema owner, then deploy that exact SHA. Rehearse application rollback against the post-migration schema.
+- Owner to confirm: Project maintainer.

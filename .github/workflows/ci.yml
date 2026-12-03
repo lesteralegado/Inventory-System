@@ -102,5 +102,11 @@ jobs:
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_SHA}"
           docker load -i "$RUNNER_TEMP/clinic-inventory.tar"
+          revision="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")"
+          if [[ "$revision" != "$GITHUB_SHA" ]]; then
+            echo "::error::Scanned image revision does not match the release commit"
+            exit 1
+          fi
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           docker push "$image"
+          printf 'Published the scanned image `%s` from commit `%s`. See the push log for the registry digest.\n' "$image" "$revision" >> "$GITHUB_STEP_SUMMARY"
