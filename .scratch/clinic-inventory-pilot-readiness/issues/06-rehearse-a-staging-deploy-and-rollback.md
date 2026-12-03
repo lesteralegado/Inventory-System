@@ -11,3 +11,7 @@
 - [ ] Verify a compatible rollback and recovery, then return staging to the candidate and record evidence of the deployed versions.
 
 See the [pilot readiness specification](../spec.md).
+
+## Verification
+
+The local candidate, rollback and return passed passive and authenticated smoke on a single disposable PostgreSQL fixture after owner-applied migrations. Staging acceptance stays open pending the exact live SHA, provider preflight and the authenticated Render deployment and rollback rehearsal. [Deployment evidence](../../../docs/qa/pilot-deployment-acceptance.md)
