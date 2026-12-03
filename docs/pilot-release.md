@@ -48,11 +48,49 @@ Use a Docker network and a fresh disposable PostgreSQL database named `inventory
 
 ## Reconcile a staged restore
 
-Run the restore drill quarterly. Confirm daily encrypted backups, off-primary storage, and 30 days of retention. Check the actual Supabase project's backup history and retention before counting this gate as passed. If the configured plan retains fewer than 30 days, record the approved mechanism that covers the rest. [Supabase backups](https://supabase.com/docs/guides/platform/backups)
+Run the drill quarterly. In Supabase, record the configured backup schedule, recent successful daily backups, the oldest usable recovery point, and evidence of encryption and off-primary storage. If the provider covers fewer than 30 days, record the database owner's approved supplemental backup coverage and verify that its retention, encryption, and storage meet the same requirements. [Supabase backups](https://supabase.com/docs/guides/platform/backups)
 
-1. Select a backup and matching source manifest for the same recovery point. For a planned logical backup, capture both with a shared database snapshot or while staging writes are paused. Export [the stock manifest query](../scripts/pilot-stock-manifest.sql) with `psql -X --csv -v ON_ERROR_STOP=1` and retain it alongside the backup in approved storage.
-2. Restore into a fresh isolated staging database or a separate Supabase project. Verify that the restored database is separate from the active service before connecting any clients. Recreate the restricted runtime login as needed and verify its role membership. [Supabase restore to a new project](https://supabase.com/docs/guides/platform/clone-project)
-3. Export the restored manifest with the same query, CSV options, and client. Run `node scripts/compare-pilot-stock.mjs source.csv restored.csv` against the two exports. The command fails if the manifests differ. Verify health and sign-in against the restore target and record the backup date, restore duration, comparison result, and operator. The recovery targets are 24 hours of data loss and eight hours to restore service.
+1. Record the candidate SHA, operator role, and simulated incident time in UTC. Select an available backup and record its provider reference, creation time, and the actual data recovery point in UTC. Match it to a source manifest captured from the same snapshot. If a provider recovery point has no matching source manifest, select a different eligible backup or use an approved logical backup with a shared snapshot.
+2. Before restoring, verify that the destination is a separate staging project or a fresh isolated database. Check the actual server and database identity against the active staging connection and confirm that the live application still points to its original database. Use a temporary application deployment with its own origin, session secret, and restricted runtime login. For a logical restore, ensure the target has the roles required to replay grants. Verify that the temporary login is a member of `inventory_app` and has no schema-owner privilege. [Supabase restore to a new project](https://supabase.com/docs/guides/platform/clone-project)
+3. Restore the selected backup into that destination. Export `restored.csv` with the same manifest query, PostgreSQL client version, and CSV options used for `source.csv`. Check both exports succeeded and record their row counts. Run the comparison below. It checks the complete ordered set of item IDs and on-hand quantities, including zeros, and exits with an error on any difference. [Stock manifest query](../scripts/pilot-stock-manifest.sql)
+4. Use the isolated application to verify `GET /api/v1/health` returns HTTP 200 with `db: "ok"`. Sign in with an approved synthetic account present at the recovery point and use its session to verify `GET /api/v1/auth/me` returns the expected identity and role. Record the UTC time when health, sign-in, and reconciliation all pass. Confirm the active staging service still uses its original database, then remove the temporary deployment and database according to the staging owner's cleanup procedure.
+5. Calculate effective data loss as simulated incident time minus the recovered data timestamp. Calculate restore time from the simulated incident to the completion of all checks, including provisioning the target and starting the application. Record whether they meet the 24-hour recovery point objective (RPO) and eight-hour recovery time objective (RTO). Keep redacted results and evidence references with the candidate and leave the gate open if a required check or backup policy is unverified. [Restore evidence](qa/pilot-restore-acceptance.md)
+
+### Capture a logical backup and its stock manifest
+
+Use approved encrypted scratch storage. In the examples, `RESTORE_ARTIFACT_DIR` points to that storage and the PostgreSQL connection services `clinic_backup_source` and `clinic_restore_target` hold the separately verified connection parameters. Keep credentials and raw artifacts out of the release evidence.
+
+Start an interactive `psql` session on `service=clinic_backup_source` and keep it open while both commands below run. The exported snapshot identifies the recovery point shared by the dump and the source manifest. Record the recovery timestamp in UTC alongside the backup reference.
+
+```sql
+BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SELECT statement_timestamp() AT TIME ZONE 'UTC' AS recovery_point_utc,
+       pg_export_snapshot() AS snapshot_id;
+```
+
+From the repository root in a second terminal, set `SNAPSHOT_ID` to the returned identifier and run the dump and manifest export. Commit the interactive transaction only after both complete successfully. Retain the dump and manifest together in approved backup storage.
+
+```bash
+pg_dump --dbname=service=clinic_backup_source --format=custom \
+  --snapshot="$SNAPSHOT_ID" --file="$RESTORE_ARTIFACT_DIR/clinic.dump"
+psql -qX --dbname=service=clinic_backup_source --csv -v ON_ERROR_STOP=1 \
+  -o "$RESTORE_ARTIFACT_DIR/source.csv" \
+  -c "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SET TRANSACTION SNAPSHOT '$SNAPSHOT_ID';" \
+  -f scripts/pilot-stock-manifest.sql -c 'COMMIT;'
+```
+
+After you verify the isolated target and set up the roles required by the backup, restore and compare. Stop the drill if any command fails.
+
+```bash
+pg_restore --dbname=service=clinic_restore_target --single-transaction \
+  --exit-on-error "$RESTORE_ARTIFACT_DIR/clinic.dump"
+psql -qX --dbname=service=clinic_restore_target --csv -v ON_ERROR_STOP=1 \
+  -o "$RESTORE_ARTIFACT_DIR/restored.csv" -f scripts/pilot-stock-manifest.sql
+node scripts/compare-pilot-stock.mjs \
+  "$RESTORE_ARTIFACT_DIR/source.csv" "$RESTORE_ARTIFACT_DIR/restored.csv"
+```
+
+[PostgreSQL snapshot export](https://www.postgresql.org/docs/15/functions-admin.html#FUNCTIONS-SNAPSHOT-SYNCHRONIZATION) · [PostgreSQL dump options](https://www.postgresql.org/docs/15/app-pgdump.html)
 
 ## Record operational acceptance
 
