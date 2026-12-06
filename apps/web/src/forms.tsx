@@ -17,6 +17,30 @@ export function reportConnectionFailure(cause: unknown) {
     window.dispatchEvent(new Event(connectionLost));
 }
 
+export function reportApiFailure(response: Response) {
+  if (response.status < 500) return;
+  const requestId = response.headers.get("X-Request-ID");
+  const serverRequestId =
+    requestId &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      requestId,
+    );
+  const failure = {
+    status: response.status,
+    ...(serverRequestId ? { requestId } : {}),
+  };
+  console.error({ event: "browser_api_failure", ...failure });
+  void fetch("/api/_diagnostics", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(failure),
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+    redirect: "error",
+    keepalive: true,
+  }).catch(() => {});
+}
+
 export async function api<T>(
   path: string,
   method = "GET",
@@ -46,6 +70,7 @@ export async function api<T>(
     throw cause;
   });
   if (!response.ok) {
+    reportApiFailure(response);
     const failure = await response.json().catch(() => undefined);
     const { message = "Unable to complete the request. Try again.", details } =
       failure?.error ?? {};

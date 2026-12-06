@@ -495,7 +495,8 @@ body {
   font-size: 0.875rem;
 }
 
-.sign-in-status {
+.sign-in-status,
+.visually-hidden {
   position: absolute;
   inline-size: 1px;
   block-size: 1px;
@@ -588,11 +589,12 @@ body {
   font-weight: 600;
 }
 
-:is(.inventory-app, .inventory-auth) .workspace-primary:hover:not(:disabled) {
+:is(.inventory-app, .inventory-auth)
+  .workspace-primary:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--deep-green);
 }
 
-.inventory-auth button:disabled {
+.inventory-auth button:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.55;
   cursor: default;
 }
@@ -950,5 +952,175 @@ body {
     color: var(--muted);
     font-size: 0.8125rem;
     font-weight: 500;
+  }
+}
+
+.nav-label {
+  margin: 0.3rem 0.75rem 0.5rem;
+  color: #b1cacc;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.065em;
+  text-transform: uppercase;
+}
+@media (max-width: 640px) {
+  .nav-label {
+    display: none;
+  }
+}
+@media screen {
+  .inventory-content .dashboard-register {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+  }
+  .dashboard-summary .alert-register {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    border-block: 1px solid var(--control-rule);
+  }
+  .inventory-app .dashboard-summary .alert-register button {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+    align-items: start;
+    gap: 0.35rem;
+    padding: 0.8rem 1rem;
+    font-size: var(--type-small);
+    font-weight: 600;
+    border: 0;
+    border-inline-start: 1px solid var(--rule);
+  }
+  .inventory-app .dashboard-summary .alert-register button:first-child {
+    border-inline-start: 0;
+  }
+  .alert-register strong {
+    grid-row: 1;
+    font-size: 2.25rem;
+    line-height: 1;
+    font-weight: 500;
+    letter-spacing: -0.045em;
+  }
+  .dashboard-register > section {
+    border-top: 2px solid var(--deep-green);
+    padding-block-start: 0.65rem;
+  }
+  .dashboard-register .ops-section-heading button {
+    background: transparent;
+    color: var(--accent);
+    border-color: transparent;
+    text-decoration: underline;
+    text-underline-offset: 0.25em;
+  }
+  .dashboard-register :is(.ops-list, .ops-message) {
+    border-block-end: 0;
+  }
+  .dashboard-register .ops-list > li {
+    padding-inline: 0;
+  }
+  .dashboard-register .ops-message {
+    padding-inline: 0;
+  }
+  .inventory-content .ops-filters,
+  .inventory-content .receiving fieldset,
+  .inventory-content .settings-view .ops-settings,
+  .inventory-content .issue-stock .issue-fields,
+  .inventory-content .account-panel .workspace-form,
+  .inventory-content .movement-panel .movement-fields,
+  .inventory-content .reports-view .report-filters {
+    padding: 1rem 0;
+    border: 0;
+    border-block: 1px solid var(--rule);
+    border-radius: 0;
+    background: transparent;
+  }
+  .inventory-content .ops-status {
+    border-radius: 2px;
+    padding: 0.2rem 0.45rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+  @container (min-width: 45rem) {
+    .inventory-content :is(.catalog-table, .ops-table, .receipt-table) {
+      border: 1px solid var(--rule);
+      border-radius: var(--radius-panel);
+    }
+  }
+  @container (min-width: 54rem) {
+    .inventory-content .dashboard-register {
+      grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    }
+  }
+  @container (max-width: 40rem) {
+    .dashboard-summary .alert-register {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0;
+    }
+    .inventory-app .dashboard-summary .alert-register button:nth-child(3) {
+      border-inline-start: 0;
+    }
+    .inventory-app .dashboard-summary .alert-register button:nth-child(n + 3) {
+      border-block-start: 1px solid var(--rule);
+    }
+    .inventory-app .dashboard-summary .alert-register button {
+      min-height: 5.25rem;
+      gap: 0.4rem;
+      padding: 0.75rem;
+    }
+    .alert-register strong {
+      font-size: 1.65rem;
+    }
+  }
+}
+
+.inventory-content :is(.catalog, .receiving, .account-panel, .ops-view) > h2,
+.inventory-content
+  :is(.ops-heading, .transaction-heading, .item-detail-heading)
+  > h2,
+.sign-in-brand span {
+  font-family: var(--font-heading);
+  font-weight: 400;
+  letter-spacing: -0.04em;
+}
+.inventory-auth.sign-in {
+  border-top: 6px solid var(--navigation);
+}
+.sign-in-brand span {
+  font-size: 2.1rem;
+  line-height: 1.08;
+}
+.sign-in-help {
+  padding-top: 1rem;
+  border-top: 1px solid var(--rule);
+}
+@media (min-width: 55rem) {
+  .inventory-auth.sign-in {
+    grid-template-columns: minmax(0, 26rem) minmax(0, 23rem);
+    column-gap: clamp(3rem, 8vw, 9rem);
+    padding: clamp(5rem, 22vh, 13rem) 3rem 3rem;
+  }
+  .sign-in-brand {
+    flex-direction: column;
+    align-items: start;
+    gap: 1.25rem;
+  }
+  .sign-in-brand span {
+    max-width: 8ch;
+    font-size: clamp(4rem, 7vw, 6.5rem);
+    line-height: 0.94;
+  }
+  .sign-in-panel {
+    border-top: 2px solid var(--deep-green);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sign-in-panel {
+    animation: auth-enter 200ms ease-out;
+  }
+  :is(.inventory-app, .inventory-auth) .workspace-primary:active {
+    transform: translateY(1px);
+  }
+  @keyframes auth-enter {
+    from {
+      opacity: 0;
+      transform: translateY(3px);
+    }
   }
 }

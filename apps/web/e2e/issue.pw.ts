@@ -83,6 +83,17 @@ for (const scanner of ["USB", "camera"]) {
           },
         ],
       });
+      if (scanner === "USB" && writes === 1) {
+        return route.fulfill({
+          status: 409,
+          json: {
+            error: {
+              code: "CONFLICT",
+              message: "Stock changed. Review again.",
+            },
+          },
+        });
+      }
       return route.fulfill({
         status: 201,
         json: [{ id: "txn-1" }, { id: "txn-2" }],
@@ -177,7 +188,15 @@ for (const scanner of ["USB", "camera"]) {
     await expect(
       page.getByText("Earliest expiry first: MAR (3), JUL (2)"),
     ).toBeVisible();
-    await page.getByRole("button", { name: "Review issue" }).click();
+    const review = page.getByRole("button", { name: "Review issue" });
+    await review.press("Enter");
+    const reviewRegion = page.getByRole("region", { name: "Review issue" });
+    await expect(reviewRegion).toBeFocused();
+    await reviewRegion
+      .getByRole("button", { name: "Back to issue" })
+      .press("Enter");
+    await expect(review).toBeFocused();
+    await review.press("Enter");
     await expect(
       page.getByRole("cell", { name: "MAR", exact: true }),
     ).toBeVisible();
@@ -186,11 +205,22 @@ for (const scanner of ["USB", "camera"]) {
     ).toBeVisible();
     expect(writes).toBe(0);
     await expect(page.getByText("Total to issue")).toContainText("5 box");
-    await page.getByRole("button", { name: "Confirm issue" }).click();
+    const confirm = page.getByRole("button", { name: "Confirm issue" });
+    await confirm.press("Enter");
+    if (scanner === "USB") {
+      await expect(page.getByRole("alert")).toContainText("Stock changed.");
+      await expect(review).toBeFocused();
+      await review.press("Enter");
+      await expect(reviewRegion).toBeFocused();
+      await confirm.press("Enter");
+    }
     await expect(page.getByRole("status")).toContainText("Issued 5 box");
+    await expect(
+      page.getByRole("group", { name: "Issued 5 box." }),
+    ).toBeFocused();
     await expect(
       page.getByRole("button", { name: "View transaction 1" }),
     ).toBeVisible();
-    expect(writes).toBe(1);
+    expect(writes).toBe(scanner === "USB" ? 2 : 1);
   });
 }

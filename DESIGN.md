@@ -6,7 +6,7 @@ The workspace follows the structure of a clinic stock ledger. Staff find a produ
 
 ## Foundations
 
-Use the custom properties in `apps/web/src/design-system.css`. Warm paper is the working canvas, near-white marks inputs and record surfaces, and dark teal anchors navigation. Reserve semantic warning and danger colors for actionable conditions and accompany them with text. Set the configured clinic name beside the existing clinic mark. Use the system UI face with tabular numerals for comparable figures. The type scale covers page titles, section headings, body text, and supporting labels.
+Use the custom properties in `apps/web/src/design-system.css`. A paper-colored canvas and horizontal rules group records and filters. Dark green anchors navigation. The dashboard puts linked stock-risk counts above the attention list and recent movements. On larger screens, the two lists sit side by side. Reserve semantic warning and danger colors for actionable conditions and accompany them with text. Set the configured clinic name beside the existing clinic mark. Set page titles in Georgia and controls in the system UI face. Use tabular numerals for comparable figures. The type scale covers page titles, section headings, body text, and supporting labels.
 
 Use the spacing scale to keep labels close to their controls and separate tasks with larger gaps. Rules separate adjacent records. Use a bordered surface for a distinct task such as sign-in and elevation for overlapping menus. Icons accompany visible navigation labels, use a consistent stroke and remain hidden from assistive technology.
 

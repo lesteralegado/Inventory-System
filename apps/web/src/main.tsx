@@ -23,7 +23,7 @@ import {
 } from "./accounts.js";
 import { clearMovementDrafts } from "./movement-drafts.js";
 import { GlobalItemSearch } from "./scanner.js";
-import { api, reportConnectionFailure } from "./forms.js";
+import { api, reportApiFailure, reportConnectionFailure } from "./forms.js";
 import "./operations.css";
 import "./workspace.css";
 import { WorkspaceNavigation, type View } from "./workspace-navigation.js";
@@ -77,6 +77,8 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
   const [sessionAttempt, setSessionAttempt] = useState(0);
   const [sessionUnavailable, setSessionUnavailable] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
+  const main = useRef<HTMLElement>(null);
+  const focusAfterSignIn = useRef(false);
   const [retrySignIn, setRetrySignIn] = useState(false);
   const [error, setError] = useState("");
   const [clinicName, setClinicName] = useState("");
@@ -121,6 +123,12 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
     if (!signedIn) return;
     return watchStock(clinicName);
   }, [signedIn, stockRevision, clinicName]);
+  useEffect(() => {
+    if (user && focusAfterSignIn.current) {
+      focusAfterSignIn.current = false;
+      main.current?.focus();
+    }
+  }, [user]);
   function navigate(next: View) {
     setApprovalId(undefined);
     setSelectedBatchId(undefined);
@@ -182,6 +190,7 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
           }
           setUser(account);
         } else if (!request.signal.aborted) {
+          reportApiFailure(response);
           if (response.status === 401 || response.status === 403) {
             invalidateStockSnapshot();
           } else {
@@ -238,6 +247,7 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (signingIn) return;
     const credentials = new FormData(event.currentTarget);
     setSigningIn(true);
     setRetrySignIn(false);
@@ -252,6 +262,7 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
         }),
       });
       if (!response.ok) {
+        reportApiFailure(response);
         if (response.status === 403) {
           const failure: { error?: { code?: string } } | null = await response
             .json()
@@ -277,6 +288,7 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
       }
       const account = (await response.json()) as ClinicUser;
       invalidateStockSnapshot();
+      focusAfterSignIn.current = true;
       setUser(account);
       notifyAccountChange();
     } catch {
@@ -300,8 +312,10 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
         method: "POST",
         headers: { "X-CSRF-Token": csrf },
       });
-      if (!response.ok && response.status !== 401)
+      if (!response.ok && response.status !== 401) {
+        reportApiFailure(response);
         throw new Error("Logout failed");
+      }
       changeAccount(null);
       setRetrySignIn(false);
       setError("");
@@ -366,6 +380,9 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
         )}
       </header>
       <main
+        ref={main}
+        tabIndex={-1}
+        aria-label={signedIn ? "Inventory workspace" : undefined}
         className={
           signedIn ? "inventory-main" : user ? "auth-panel" : "sign-in-panel"
         }
@@ -583,7 +600,7 @@ function SignInForm({
         />
         <label htmlFor="sign-in-password">Password</label>
         <PasswordInput />
-        <button className="workspace-primary" disabled={signingIn}>
+        <button className="workspace-primary" aria-disabled={signingIn}>
           {signingIn ? "Signing in…" : retry ? "Retry sign-in" : "Sign in"}
         </button>
         <span className="sign-in-status" role="status">

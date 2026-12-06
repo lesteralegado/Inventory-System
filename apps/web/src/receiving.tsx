@@ -283,8 +283,15 @@ function ReceiptForm({
     pending ? { message: retryMessage, pending: true } : undefined,
   );
   const reviewRegion = useRef<HTMLElement>(null);
+  const reviewButton = useRef<HTMLButtonElement>(null);
+  const resumeEditing = useRef(false);
   useEffect(() => {
-    if (draft) reviewRegion.current?.focus();
+    if (draft) {
+      reviewRegion.current?.focus();
+    } else if (resumeEditing.current) {
+      resumeEditing.current = false;
+      reviewButton.current?.focus();
+    }
   }, [draft]);
   const [errors, setErrors] = useState<ApiError["fields"]>([]);
   const [busy, setBusy] = useState(false);
@@ -423,6 +430,7 @@ function ReceiptForm({
         if (error.fields.length) {
           setConfirmation(undefined);
           setErrors(error.fields);
+          resumeEditing.current = true;
           setDraft(undefined);
         } else {
           setConfirmation({ message: error.message, pending: false });
@@ -554,7 +562,9 @@ function ReceiptForm({
           >
             Add line
           </button>
-          <button className="workspace-primary">Review receipt</button>
+          <button className="workspace-primary" ref={reviewButton}>
+            Review receipt
+          </button>
         </div>
       </form>
       {draft && (
@@ -617,6 +627,7 @@ function ReceiptForm({
               <button
                 disabled={busy}
                 onClick={() => {
+                  resumeEditing.current = true;
                   setConfirmation(undefined);
                   setDraft(undefined);
                 }}
@@ -883,9 +894,15 @@ function ReceiptView({
   receipt: SavedReceipt;
   openTransaction: (id: string) => void;
 }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    heading.current?.focus();
+  }, [receipt.id]);
   return (
     <article className="receipt-print">
-      <h2>Receipt {receipt.delivery_reference || receipt.id}</h2>
+      <h2 ref={heading} tabIndex={-1}>
+        Receipt {receipt.delivery_reference || receipt.id}
+      </h2>
       <dl>
         <dt>Received on</dt>
         <dd>{formatClinicDate(receipt.received_on)}</dd>

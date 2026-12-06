@@ -52,6 +52,7 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
       "0003_operational_stock",
       "0006_login_history",
       "0007_receipt_confirmations",
+      "0008_aggregate_batch_stock_before_join",
     ]);
     await database.query(
       "INSERT INTO settings (id, clinic_name, dpo_name, dpo_email) VALUES (1, 'Test clinic', 'Clinic DPO', 'dpo@example.test')",

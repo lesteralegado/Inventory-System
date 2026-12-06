@@ -19,7 +19,9 @@ const database = new pg.Pool({
   query_timeout: 2000,
 });
 database.on("error", () => console.error("Idle database connection failed"));
-createApp({
+let stopping = false;
+const app = createApp({
+  isShuttingDown: () => stopping,
   secureTransport: NODE_ENV !== "development",
   ...(NODE_ENV === "production" && {
     webRoot: fileURLToPath(new URL("../../web/dist", import.meta.url)),
@@ -34,4 +36,38 @@ createApp({
     await database.query("SELECT 1");
     return true;
   },
-}).listen(port, NODE_ENV === "production" ? "0.0.0.0" : "127.0.0.1");
+});
+
+const server = app.listen(
+  port,
+  NODE_ENV === "production" ? "0.0.0.0" : "127.0.0.1",
+);
+
+function stop() {
+  if (stopping) return;
+  stopping = true;
+
+  // Leave time before the platform's default 30-second force stop.
+  const deadline = setTimeout(() => {
+    console.error("API shutdown timed out");
+    process.exit(1);
+  }, 25_000);
+  server.close((serverError) => {
+    void database.end().then(
+      () => {
+        clearTimeout(deadline);
+        if (serverError) {
+          console.error("Unable to close API listener");
+          process.exitCode = 1;
+        }
+      },
+      () => {
+        console.error("Unable to close database connections");
+        process.exit(1);
+      },
+    );
+  });
+}
+
+process.on("SIGTERM", stop);
+process.on("SIGINT", stop);

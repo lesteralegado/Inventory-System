@@ -222,100 +222,91 @@ export function Dashboard({
         <Wait {...result} label="dashboard" />
       ) : (
         <>
+          <section
+            aria-labelledby="stock-alert-summary-title"
+            className="dashboard-summary"
+          >
+            <h3 id="stock-alert-summary-title">Stock alerts</h3>
+            <div
+              className="alert-register"
+              role="group"
+              aria-label="Stock alert counts"
+            >
+              {alertTypes.map((type) => (
+                <button
+                  key={type}
+                  data-type={type}
+                  data-active={data.counts[type] > 0}
+                  onClick={() => openAlerts(type)}
+                >
+                  <span>
+                    {alertLabels[type]}
+                    {type === "NEAR_EXPIRY" && (
+                      <small>Within {data.near_expiry_days} days</small>
+                    )}
+                  </span>
+                  <strong>{data.counts[type].toLocaleString("en-PH")}</strong>
+                </button>
+              ))}
+            </div>
+          </section>
           <div className="dashboard-register">
             <section className="dashboard-attention">
               <div className="ops-section-heading">
                 <h3>Needs attention</h3>
                 <button onClick={() => openAlerts("")}>All alerts</button>
               </div>
-              <AlertList alerts={data.alerts.slice(0, 1)} openItem={openItem} />
-              {data.alerts.length > 1 && (
-                <details className="remaining-alerts">
-                  <summary>
-                    {data.alerts.length - 1} more{" "}
-                    {data.alerts.length === 2 ? "alert" : "alerts"}
-                  </summary>
-                  <AlertList
-                    alerts={data.alerts.slice(1)}
-                    openItem={openItem}
-                  />
-                </details>
+              <AlertList alerts={data.alerts} openItem={openItem} />
+            </section>
+            <section className="dashboard-movements">
+              <div className="ops-section-heading">
+                <h3>Recent movements</h3>
+                <button onClick={openTransactions}>View history</button>
+              </div>
+              {data.transactions.length ? (
+                <ul className="ops-list">
+                  {data.transactions.map((movement) => (
+                    <li key={movement.id}>
+                      <div>
+                        {movement.receipt_id ? (
+                          <a
+                            className="ops-item"
+                            href={`?receipt=${encodeURIComponent(movement.receipt_id)}`}
+                          >
+                            {movement.item_name}
+                          </a>
+                        ) : (
+                          <button
+                            className="ops-item"
+                            onClick={() => openTransaction(movement.id)}
+                          >
+                            {movement.item_name}
+                          </button>
+                        )}
+                        <span className="ops-muted">
+                          {movement.performed_by_name} ·{" "}
+                          {formatClinicDateTime(movement.occurred_at)}
+                        </span>
+                      </div>
+                      <div className="ops-list-status">
+                        <span>
+                          {movementLabels[movement.txn_type] ??
+                            movement.txn_type}{" "}
+                          {movement.qty_change > 0 ? "+" : ""}
+                          {movement.qty_change}
+                        </span>
+                        <span className="ops-muted">
+                          {movement.batch_number}
+                        </span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="ops-message">No stock movements recorded.</p>
               )}
             </section>
-            <section
-              aria-labelledby="stock-alert-summary-title"
-              className="dashboard-summary"
-            >
-              <h3 id="stock-alert-summary-title">Stock alerts</h3>
-              <div
-                className="alert-register"
-                role="group"
-                aria-label="Stock alert counts"
-              >
-                {alertTypes.map((type) => (
-                  <button
-                    key={type}
-                    data-type={type}
-                    data-active={data.counts[type] > 0}
-                    onClick={() => openAlerts(type)}
-                  >
-                    <span>
-                      {alertLabels[type]}
-                      {type === "NEAR_EXPIRY" && (
-                        <small>Within {data.near_expiry_days} days</small>
-                      )}
-                    </span>
-                    <strong>{data.counts[type].toLocaleString("en-PH")}</strong>
-                  </button>
-                ))}
-              </div>
-            </section>
           </div>
-          <section>
-            <div className="ops-section-heading">
-              <h3>Recent movements</h3>
-              <button onClick={openTransactions}>View history</button>
-            </div>
-            {data.transactions.length ? (
-              <ul className="ops-list">
-                {data.transactions.map((movement) => (
-                  <li key={movement.id}>
-                    <div>
-                      {movement.receipt_id ? (
-                        <a
-                          className="ops-item"
-                          href={`?receipt=${encodeURIComponent(movement.receipt_id)}`}
-                        >
-                          {movement.item_name}
-                        </a>
-                      ) : (
-                        <button
-                          className="ops-item"
-                          onClick={() => openTransaction(movement.id)}
-                        >
-                          {movement.item_name}
-                        </button>
-                      )}
-                      <span className="ops-muted">
-                        {movement.performed_by_name} ·{" "}
-                        {formatClinicDateTime(movement.occurred_at)}
-                      </span>
-                    </div>
-                    <div className="ops-list-status">
-                      <span>
-                        {movementLabels[movement.txn_type] ?? movement.txn_type}{" "}
-                        {movement.qty_change > 0 ? "+" : ""}
-                        {movement.qty_change}
-                      </span>
-                      <span className="ops-muted">{movement.batch_number}</span>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="ops-message">No stock movements recorded.</p>
-            )}
-          </section>
         </>
       )}
     </section>
@@ -359,6 +350,7 @@ export function Alerts({
     `/alerts?page=${page}${type ? "&type=" + type : ""}`,
     api<Page<Alert>>,
   );
+  const total = result.data?.meta.total;
   return (
     <section className="ops-view alerts-view">
       <h2>Stock alerts</h2>
@@ -379,6 +371,11 @@ export function Alerts({
           ))}
         </select>
       </label>
+      <span className="visually-hidden" role="status">
+        {total === undefined
+          ? ""
+          : `${total} matching stock ${total === 1 ? "alert" : "alerts"}`}
+      </span>
       {result.data ? (
         <>
           <AlertList alerts={result.data.data} openItem={openItem} />

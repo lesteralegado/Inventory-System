@@ -22,6 +22,7 @@ Base path: `/api/v1`. All requests and responses are JSON (`Content-Type: applic
 Standard error codes: `VALIDATION_ERROR` (400), `UNAUTHENTICATED` (401), `FORBIDDEN` (403), `NOT_FOUND` (404), `CONFLICT` (409), `INSUFFICIENT_STOCK` (409), `APPROVAL_REQUIRED` (202 or 409, see transactions), `EXPIRED_BATCH` (409), `ACCOUNT_LOCKED` (423), `RATE_LIMITED` (429), `INTERNAL_ERROR` (500).
 
 - **Validation:** Zod schemas. On failure, `details` lists each field path and message.
+- **Application shutdown:** New work received during the termination drain returns HTTP 503 with `SERVICE_UNAVAILABLE` and a server request ID. Existing work can finish within the drain deadline.
 - **Rate limits:** 300 requests per minute per user; 10 login attempts per minute per IP.
 
 ## 2. Auth
@@ -224,3 +225,9 @@ Opening stock uses the same upload, row validation, exclusion, and expiry rules 
 | Method | Path | Role | Description |
 |--------|------|------|-------------|
 | GET | /health | public | Returns `{ status: "ok", db: "ok" }`. No sensitive details. |
+
+### Browser diagnostics intake
+
+`POST /api/_diagnostics` is an application-log intake outside the versioned inventory API. The browser sends JSON with an integer `status` from 500 through 599 and an optional UUIDv4 `requestId`. The origin must equal `APP_URL`. The browser omits credentials and referrer information.
+
+The intake accepts up to 512 bytes and 20 reports per minute per IP. An accepted report returns 204 and emits only the fixed event category, status, and validated request ID when present. The intake has no database access.

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { ErrorRequestHandler } from "express";
 import type { Pool } from "pg";
 import { createAuth } from "./auth.js";
+import { browserDiagnostics } from "./browser-diagnostics.js";
 
 export function createApp({
   checkDatabase,
@@ -12,15 +13,18 @@ export function createApp({
   webRoot,
   trustProxy = "loopback",
   secureTransport = false,
+  isShuttingDown,
 }: {
   checkDatabase: () => Promise<boolean>;
   auth?: { database: Pool; secret: string; secure: boolean };
   webRoot?: string;
   trustProxy?: string | number;
   secureTransport?: boolean;
+  isShuttingDown?: () => boolean;
 }) {
   const app = express();
   app.disable("x-powered-by");
+  if (auth?.secure) app.set("trust proxy", trustProxy);
   app.use(
     helmet({
       contentSecurityPolicy: {
@@ -37,6 +41,18 @@ export function createApp({
     response.set("X-Request-ID", randomUUID());
     next();
   });
+  app.use((_request, response, next) => {
+    if (!isShuttingDown?.()) return next();
+    response
+      .set({ "Cache-Control": "no-store", Connection: "close" })
+      .status(503)
+      .json({
+        error: {
+          code: "SERVICE_UNAVAILABLE",
+          message: "Service is restarting",
+        },
+      });
+  });
   app.get("/api/v1/health", async (_request, response) => {
     const healthy = await checkDatabase().catch(() => {
       console.error({
@@ -51,7 +67,7 @@ export function createApp({
       db: healthy ? "ok" : "unavailable",
     });
   });
-  if (auth?.secure) app.set("trust proxy", trustProxy);
+  app.use("/api/_diagnostics", browserDiagnostics());
   app.use(
     "/api/v1",
     auth

@@ -29,16 +29,7 @@ describe.skipIf(!databaseUrl)("item catalog import", () => {
   const app = testApp();
   const password = "fixture-password-only";
   beforeAll(async () => {
-    await initializeTestSchema(database, schema, [
-      "0000_user_lifecycle",
-      "0001_item_catalog",
-      "0002_receiving",
-      "0003_operational_stock",
-      "0004_stock_approvals",
-      "0005_transaction_reversals",
-      "0006_login_history",
-      "0007_receipt_confirmations",
-    ]);
+    await initializeTestSchema(database, schema);
     await database.query(
       "INSERT INTO users (full_name,email,password_hash,role,privacy_acknowledged_at) VALUES ('Import manager','import@example.test',$1,'MANAGER',now()), ('Clinic viewer','import-viewer@example.test',$1,'VIEWER',now()), ('Clinic staff','issue-staff@example.test',$1,'STAFF',now())",
       [await hash(password)],
