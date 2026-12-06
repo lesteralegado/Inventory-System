@@ -258,7 +258,20 @@ test("staff open stock alerts and open an exact item from global search on a pho
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Low stock 1" })).toBeVisible();
   await page.screenshot({ path: info.outputPath("dashboard-phone.png") });
-  await page.setViewportSize({ width: 1440, height: 900 });
+  for (const width of [641, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const search = await page
+      .getByRole("searchbox", {
+        name: "Search inventory by name, SKU or barcode",
+      })
+      .boundingBox();
+    const heading = await page
+      .getByRole("heading", { name: "Dashboard" })
+      .boundingBox();
+    expect(search).not.toBeNull();
+    expect(heading).not.toBeNull();
+    expect(Math.abs(search!.x - heading!.x)).toBeLessThan(1);
+  }
   await page.screenshot({ path: info.outputPath("dashboard-desktop.png") });
   await page.setViewportSize({ width: 360, height: 800 });
   const navigation = page.getByRole("navigation", { name: "Inventory" });

@@ -360,22 +360,19 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
             <span>Clinic Inventory</span>
           </div>
         )}
-        {signedIn &&
-          user &&
-          !user.must_change_password &&
-          user.privacy_acknowledged_at && (
-            <GlobalItemSearch openItem={openItem} />
-          )}
         {signedIn && user && (
-          <div className="inventory-account">
-            <button
-              onClick={() => navigate("account")}
-              aria-current={view === "account" ? "page" : undefined}
-            >
-              {user.full_name}
-              <span>My profile</span>
-            </button>
-            <button onClick={() => void signOut()}>Sign out</button>
+          <div className="workspace-toolbar">
+            <GlobalItemSearch openItem={openItem} />
+            <div className="inventory-account">
+              <button
+                onClick={() => navigate("account")}
+                aria-current={view === "account" ? "page" : undefined}
+              >
+                {user.full_name}
+                <span>My profile</span>
+              </button>
+              <button onClick={() => void signOut()}>Sign out</button>
+            </div>
           </div>
         )}
       </header>

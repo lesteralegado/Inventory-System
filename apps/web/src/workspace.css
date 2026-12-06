@@ -1,6 +1,9 @@
 @import "./design-system.css";
 
 .inventory-app {
+  --sidebar-width: clamp(11rem, 17vw, 14rem);
+  --page-gutter: clamp(1rem, 2.7vw, 2.75rem);
+  --page-width: 88rem;
   min-height: 100dvh;
   display: grid;
   grid-template-rows: auto 1fr;
@@ -164,15 +167,15 @@
 .inventory-main {
   min-width: 0;
   display: grid;
-  grid-template-columns: clamp(10rem, 16vw, 14rem) minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
 }
 
 .inventory-content {
   width: 100%;
   min-width: 0;
-  max-width: 88rem;
+  max-width: var(--page-width);
   margin-inline: auto;
-  padding: clamp(1rem, 2.7vw, 2.75rem);
+  padding: var(--page-gutter);
   container-type: inline-size;
 }
 
@@ -232,6 +235,73 @@
   display: none;
 }
 
+.workspace-toolbar {
+  display: contents;
+}
+
+@media screen and (min-width: 641px) {
+  .inventory-app .inventory-header[data-view] {
+    grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+    padding: 0;
+    gap: 0;
+  }
+  .inventory-header[data-view] .clinic-wordmark {
+    align-self: stretch;
+    padding: var(--space-4) var(--space-6);
+    background: var(--rail);
+    border-inline-end: 1px solid var(--rule);
+    gap: var(--space-3);
+  }
+  .inventory-header[data-view] .clinic-wordmark img {
+    width: 24px;
+    height: 24px;
+  }
+  .workspace-toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--space-4);
+    inline-size: 100%;
+    max-inline-size: var(--page-width);
+    margin-inline: auto;
+    padding: var(--space-3) var(--page-gutter);
+  }
+  .workspace-toolbar .global-item-search {
+    flex: 1 1 28rem;
+    max-width: 33rem;
+  }
+  .workspace-toolbar .inventory-account {
+    max-inline-size: min(38%, 22rem);
+  }
+  .inventory-nav {
+    background: var(--rail);
+    border-inline-end: 1px solid var(--rule);
+    padding-block-start: var(--page-gutter);
+  }
+  .inventory-app .inventory-nav button {
+    color: var(--ink);
+    gap: var(--space-3);
+  }
+  .inventory-nav svg {
+    width: 24px;
+    padding-inline: 3px;
+    color: var(--muted);
+  }
+  .inventory-app .inventory-nav button:hover {
+    background: #e0e6dd;
+  }
+  .inventory-app .inventory-nav button[aria-current="page"] {
+    background: #d9e5da;
+    color: var(--deep-green);
+    box-shadow: inset 3px 0 var(--accent);
+  }
+  .inventory-app .inventory-nav :focus-visible {
+    outline-color: var(--accent);
+  }
+  .inventory-secondary {
+    border-color: var(--rule);
+  }
+}
 @media (prefers-reduced-motion: no-preference) {
   /* The navigation foreground and background need to change together. */
   .inventory-app button:not(:where(.inventory-nav button)),
@@ -259,10 +329,10 @@
   }
   .inventory-nav-group:first-child {
     grid-auto-flow: column;
-    grid-auto-columns: 1fr;
+    grid-auto-columns: minmax(0, 1fr);
     gap: 0;
   }
-  .inventory-nav-group:first-child button,
+  .inventory-app .inventory-nav-group:first-child button,
   .inventory-app .inventory-nav .inventory-more {
     display: flex;
     flex-direction: column;
@@ -955,19 +1025,6 @@ body {
   }
 }
 
-.nav-label {
-  margin: 0.3rem 0.75rem 0.5rem;
-  color: #b1cacc;
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.065em;
-  text-transform: uppercase;
-}
-@media (max-width: 640px) {
-  .nav-label {
-    display: none;
-  }
-}
 @media screen {
   .inventory-content .dashboard-register {
     grid-template-columns: minmax(0, 1fr);
@@ -1010,6 +1067,7 @@ body {
     text-underline-offset: 0.25em;
   }
   .dashboard-register :is(.ops-list, .ops-message) {
+    background: transparent;
     border-block-end: 0;
   }
   .dashboard-register .ops-list > li {
