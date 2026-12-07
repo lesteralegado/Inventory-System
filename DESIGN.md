@@ -6,13 +6,13 @@ The workspace follows the structure of a clinic stock ledger. Staff find a produ
 
 ## Foundations
 
-Use the custom properties in `apps/web/src/design-system.css`. A paper-colored canvas and horizontal rules group records and filters. Dark green anchors navigation. The dashboard puts linked stock-risk counts above the attention list and recent movements. On larger screens, the two lists sit side by side. Reserve semantic warning and danger colors for actionable conditions and accompany them with text. Set the configured clinic name beside the existing clinic mark. Set page titles in Georgia and controls in the system UI face. Use tabular numerals for comparable figures. The type scale covers page titles, section headings, body text, and supporting labels.
+Use the custom properties in `apps/web/src/design-system.css`. A paper-colored canvas and horizontal rules group records and filters. A pale sage sidebar shares its outer edge with the clinic name above it. A dark green rule marks the active destination. The dashboard puts linked stock-risk counts above the attention list and recent movements. On larger screens, the two lists sit side by side. Reserve semantic warning and danger colors for actionable conditions and accompany them with text. Set the configured clinic name beside the existing clinic mark. Set page titles in Georgia and controls in the system UI face. Use tabular numerals for comparable figures. The type scale covers page titles, section headings, body text, and supporting labels.
 
 Use the spacing scale to keep labels close to their controls and separate tasks with larger gaps. Rules separate adjacent records. Use a bordered surface for a distinct task such as sign-in and elevation for overlapping menus. Icons accompany visible navigation labels, use a consistent stroke and remain hidden from assistive technology.
 
 ## Navigation and layout
 
-Above 640 CSS pixels the role-aware navigation sits to the left. At 640 pixels and below, frequent destinations move to a bottom bar with additional destinations under More. Search and scan remain in the header. Preserve access to profile, sign-out, keyboard navigation, and the skip link at every size.
+Above 640 CSS pixels the role-aware navigation sits to the left. Search starts on the same line as the page title, and account controls share the right edge of the page content. At 640 pixels and below, frequent destinations move to a bottom bar with additional destinations under More. Search and scan remain in the header. Preserve access to profile, sign-out, keyboard navigation, and the skip link at every size.
 
 Keep filter controls together above results. Align comparable quantities and costs. For phone layouts, keep item identity first and label values that move out of their desktop columns. Use real table headers for tabular data and preserve print layouts for receipts and reports.
 

@@ -494,6 +494,7 @@ function ReceiptForm({
             <input
               name="received-on"
               type="date"
+              max={clinicDateInput()}
               value={fields["received-on"] ?? clinicDateInput()}
               onChange={(event) =>
                 updateField("received-on", event.target.value)

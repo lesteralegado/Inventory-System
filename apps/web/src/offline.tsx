@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { api, ApiError, connectionLost } from "./forms.js";
+import { api, ApiError, connectionLost, resetApiSession } from "./forms.js";
 import { formatClinicDateTime } from "./clinic-dates.js";
 import { clearMovementDrafts } from "./movement-drafts.js";
 
@@ -56,6 +56,7 @@ export function invalidateStockAfterIssue() {
 
 function clearStockSession() {
   sessionRevision++;
+  resetApiSession();
   clearStockSnapshot();
   clearMovementDrafts();
 }

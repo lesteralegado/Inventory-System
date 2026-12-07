@@ -123,6 +123,13 @@ export function createReceiving(database: Pool) {
         "SELECT ((now() AT TIME ZONE 'Asia/Manila')::date)::text AS today",
       );
       const today = dates[0]!.today;
+      const receivedOn = input.received_on ?? today;
+      if (receivedOn > today)
+        throw new ReceiptError(
+          400,
+          "received_on",
+          "Received date cannot be in the future",
+        );
       if (input.supplier_id) {
         const supplier = await connection.query(
           "SELECT id FROM suppliers WHERE id = $1 AND is_active FOR SHARE",
@@ -165,7 +172,6 @@ export function createReceiving(database: Pool) {
             "Expiry date is in the past",
           );
       }
-      const receivedOn = input.received_on ?? today;
       const receiptIds: string[] = [];
       // Every receipt holds at most 50 lines, while the entire CSV commits together.
       for (let start = 0; start < input.lines.length; start += 50) {
@@ -324,10 +330,11 @@ async function receiveLine(
   );
   await connection.query(
     `INSERT INTO transactions (txn_type, item_id, batch_id, qty_change, unit_cost_centavos,
-         receipt_id, receipt_line, performed_by, reference, occurred_at, reason)
+         receipt_id, receipt_line, performed_by, reference, occurred_at, reason,
+         batch_cost_before_centavos)
      VALUES ('RECEIVE',$1,$2,$3,$4,$5,$6,$7,$8,
        CASE WHEN $9::date = (now() AT TIME ZONE 'Asia/Manila')::date THEN now()
-         ELSE $9::date::timestamp AT TIME ZONE 'Asia/Manila' END, $10)`,
+         ELSE $9::date::timestamp AT TIME ZONE 'Asia/Manila' END, $10, $11)`,
     [
       line.item_id,
       batch.id,
@@ -339,6 +346,7 @@ async function receiveLine(
       reference,
       receivedOn,
       reason,
+      batch.weighted_average_cost_centavos,
     ],
   );
 }

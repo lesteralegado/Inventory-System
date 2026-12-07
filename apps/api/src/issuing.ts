@@ -1,7 +1,10 @@
 ﻿import type { Pool, PoolClient } from "pg";
 import { allocateFefo, type Allocation, type IssueBatch } from "./fefo.js";
+import { confirmMovement } from "./movement-confirmations.js";
+import { transaction as withTransaction } from "./stock-movements.js";
 
 interface IssueInput {
+  confirmation_id?: string;
   destination: string;
   reference?: string | null;
   line: {
@@ -108,120 +111,130 @@ export function createIssuing(database: Pool) {
       input: IssueInput,
       ip?: string,
     ) {
-      const { line, expected_allocation } = input;
-      const connection = await database.connect();
-      try {
-        await connection.query("BEGIN");
-        const {
-          rows: [item],
-        } = await connection.query<{ is_controlled: boolean }>(
-          "SELECT is_controlled FROM items WHERE id=$1 AND is_active FOR UPDATE",
-          [line.item_id],
-        );
-        if (!item)
-          throw new IssueError(404, "NOT_FOUND", "Active item not found");
-        if (item.is_controlled && !line.authorized_receiver)
-          throw new IssueError(
-            400,
-            "VALIDATION_ERROR",
-            "Enter the authorized clinic staff receiver",
-          );
-        await connection.query(
-          "SELECT id FROM batches WHERE item_id=$1 ORDER BY id FOR UPDATE",
-          [line.item_id],
-        );
-        const today = await todayInManila(connection);
-        const batches = await readBatches(connection, line.item_id);
-        const batchById = new Map(
-          batches.map((batch) => [batch.batch_id, batch]),
-        );
-        const chosen = line.batch_id
-          ? batchById.get(line.batch_id.toLowerCase())
-          : undefined;
-        if (line.batch_id && !chosen)
-          throw new IssueError(
-            400,
-            "VALIDATION_ERROR",
-            "Choose a batch for this item",
-          );
-        const expired = Boolean(
-          chosen?.expiry_date && chosen.expiry_date < today,
-        );
-        if (expired && (!canOverrideExpiry || !line.expired_override_reason))
-          throw new IssueError(
-            409,
-            "EXPIRED_BATCH",
-            canOverrideExpiry
-              ? "Enter a reason to issue this expired batch"
-              : "Only a manager or administrator can issue an expired batch",
-          );
-        if (line.expired_override_reason && !expired)
-          throw new IssueError(
-            400,
-            "VALIDATION_ERROR",
-            "An expiry override reason requires selecting an expired batch",
-          );
-        const result = allocateFefo(
-          chosen ? [chosen] : batches,
-          line.quantity,
-          today,
-          expired,
-        );
-        if (result.available < line.quantity)
-          throw shortage(result.available, line.quantity);
-        if (result.allocations.length > 1 && !expected_allocation)
-          throw new IssueError(
-            400,
-            "VALIDATION_ERROR",
-            "Review and confirm the split across batches",
-          );
-        if (
-          expected_allocation &&
-          (expected_allocation.length !== result.allocations.length ||
-            result.allocations.some(
-              (allocation, index) =>
-                allocation.batch_id !==
-                  expected_allocation[index]?.batch_id.toLowerCase() ||
-                allocation.take !== expected_allocation[index]?.take,
-            ))
-        )
-          throw new IssueError(
-            409,
-            "CONFLICT",
-            "Stock changed since review. Review the batch allocation again.",
-          );
-        const reason = expired ? line.expired_override_reason! : null;
-        const transactions = [];
-        for (const allocation of result.allocations) {
-          const transaction = await writeIssue(
-            connection,
-            actorId,
-            input,
-            allocation,
-            batchById.get(allocation.batch_id)!,
-            reason,
-          );
-          transactions.push(transaction);
-          if (chosen) {
-            await connection.query(
-              "INSERT INTO audit_log (entity,entity_id,action,after_data,performed_by,ip_address) VALUES ('transactions',$1,'ISSUE_OVERRIDE',$2,$3,$4)",
-              [
-                transaction.id,
-                { batch_id: allocation.batch_id, expired },
-                actorId,
-                ip,
-              ],
+      const { confirmation_id, ...review } = input;
+      const { line, expected_allocation } = review;
+      return withTransaction(database, (connection) =>
+        confirmMovement(
+          connection,
+          actorId,
+          confirmation_id,
+          { type: "ISSUE", ...review },
+          () =>
+            new IssueError(
+              409,
+              "CONFLICT",
+              "Confirmation belongs to a different movement",
+            ),
+          async () => {
+            const {
+              rows: [item],
+            } = await connection.query<{ is_controlled: boolean }>(
+              "SELECT is_controlled FROM items WHERE id=$1 AND is_active FOR UPDATE",
+              [line.item_id],
             );
-          }
-        }
-        await connection.query("COMMIT");
-        return transactions;
-      } catch (error) {
-        await connection.query("ROLLBACK");
-        throw error;
-      } finally {
-        connection.release();
-      }
+            if (!item)
+              throw new IssueError(404, "NOT_FOUND", "Active item not found");
+            if (item.is_controlled && !line.authorized_receiver)
+              throw new IssueError(
+                400,
+                "VALIDATION_ERROR",
+                "Enter the authorized clinic staff receiver",
+              );
+            await connection.query(
+              "SELECT id FROM batches WHERE item_id=$1 ORDER BY id FOR UPDATE",
+              [line.item_id],
+            );
+            const today = await todayInManila(connection);
+            const batches = await readBatches(connection, line.item_id);
+            const batchById = new Map(
+              batches.map((batch) => [batch.batch_id, batch]),
+            );
+            const chosen = line.batch_id
+              ? batchById.get(line.batch_id.toLowerCase())
+              : undefined;
+            if (line.batch_id && !chosen)
+              throw new IssueError(
+                400,
+                "VALIDATION_ERROR",
+                "Choose a batch for this item",
+              );
+            const expired = Boolean(
+              chosen?.expiry_date && chosen.expiry_date < today,
+            );
+            if (
+              expired &&
+              (!canOverrideExpiry || !line.expired_override_reason)
+            )
+              throw new IssueError(
+                409,
+                "EXPIRED_BATCH",
+                canOverrideExpiry
+                  ? "Enter a reason to issue this expired batch"
+                  : "Only a manager or administrator can issue an expired batch",
+              );
+            if (line.expired_override_reason && !expired)
+              throw new IssueError(
+                400,
+                "VALIDATION_ERROR",
+                "An expiry override reason requires selecting an expired batch",
+              );
+            const result = allocateFefo(
+              chosen ? [chosen] : batches,
+              line.quantity,
+              today,
+              expired,
+            );
+            if (result.available < line.quantity)
+              throw shortage(result.available, line.quantity);
+            if (result.allocations.length > 1 && !expected_allocation)
+              throw new IssueError(
+                400,
+                "VALIDATION_ERROR",
+                "Review and confirm the split across batches",
+              );
+            if (
+              expected_allocation &&
+              (expected_allocation.length !== result.allocations.length ||
+                result.allocations.some(
+                  (allocation, index) =>
+                    allocation.batch_id !==
+                      expected_allocation[index]?.batch_id.toLowerCase() ||
+                    allocation.take !== expected_allocation[index]?.take,
+                ))
+            )
+              throw new IssueError(
+                409,
+                "CONFLICT",
+                "Stock changed since review. Review the batch allocation again.",
+              );
+            const reason = expired ? line.expired_override_reason! : null;
+            const transactions = [];
+            for (const allocation of result.allocations) {
+              const transaction = await writeIssue(
+                connection,
+                actorId,
+                input,
+                allocation,
+                batchById.get(allocation.batch_id)!,
+                reason,
+              );
+              transactions.push(transaction);
+              if (chosen) {
+                await connection.query(
+                  "INSERT INTO audit_log (entity,entity_id,action,after_data,performed_by,ip_address) VALUES ('transactions',$1,'ISSUE_OVERRIDE',$2,$3,$4)",
+                  [
+                    transaction.id,
+                    { batch_id: allocation.batch_id, expired },
+                    actorId,
+                    ip,
+                  ],
+                );
+              }
+            }
+            return transactions;
+          },
+        ),
+      );
     },
   };
 }

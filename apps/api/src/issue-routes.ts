@@ -19,6 +19,7 @@ const line = z.strictObject({
   expired_override_reason: optionalText(500),
 });
 const request = z.strictObject({
+  confirmation_id: z.uuid().optional(),
   destination: z.string().trim().min(1).max(100),
   reference: optionalText(200),
   lines: z.tuple([line]),

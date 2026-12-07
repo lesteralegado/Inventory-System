@@ -1,4 +1,4 @@
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { csvCursorQueryTimeoutMs, queryRows } from "./query-rows.js";
 import {
   checkBalance,
@@ -6,6 +6,48 @@ import {
   MovementError,
   transaction,
 } from "./stock-movements.js";
+
+async function costBeforeLatestMovement(
+  connection: PoolClient,
+  batchId: string,
+  originalId: string,
+  snapshot: string | null,
+): Promise<string | null> {
+  const ordered = "created_at DESC, receipt_line DESC NULLS FIRST, id DESC";
+  const latest = await connection.query<{ id: string }>(
+    `SELECT id FROM transactions WHERE batch_id=$1 ORDER BY ${ordered} LIMIT 1`,
+    [batchId],
+  );
+  if (latest.rows[0]?.id !== originalId) return null;
+  if (snapshot !== null) return snapshot;
+  // Receipts posted before the snapshot migration retain their exact costs.
+  const { rows } = await connection.query<{
+    id: string;
+    txn_type: string;
+    qty_change: number;
+    unit_cost_centavos: string;
+    batch_cost_after_reversal_centavos: string | null;
+  }>(
+    `SELECT id,txn_type,qty_change,unit_cost_centavos,batch_cost_after_reversal_centavos
+       FROM transactions WHERE batch_id=$1 AND id<>$2
+       ORDER BY created_at,receipt_line NULLS LAST,id`,
+    [batchId, originalId],
+  );
+  let qty = 0n;
+  let cost = 0n;
+  for (const row of rows) {
+    const change = BigInt(row.qty_change);
+    if (row.batch_cost_after_reversal_centavos !== null) {
+      cost = BigInt(row.batch_cost_after_reversal_centavos);
+    } else if (row.txn_type === "RECEIVE") {
+      const unit = BigInt(row.unit_cost_centavos);
+      const next = qty + change;
+      cost = qty > 0n ? (qty * cost + change * unit + next / 2n) / next : unit;
+    }
+    qty += change;
+  }
+  return cost.toString();
+}
 
 export const transactionTypes = [
   "RECEIVE",
@@ -172,7 +214,9 @@ export function createTransactions(database: Pool) {
         const {
           rows: [original],
         } = await connection.query(
-          "SELECT batch_id, qty_change, unit_cost_centavos FROM transactions WHERE id=$1",
+          `SELECT batch_id,qty_change,unit_cost_centavos,txn_type,
+                  batch_cost_before_centavos,batch_cost_after_reversal_centavos
+             FROM transactions WHERE id=$1`,
           [id],
         );
         if (!original)
@@ -196,11 +240,28 @@ export function createTransactions(database: Pool) {
             "Reversal quantity is outside the supported range",
           );
         checkBalance(batch.onHand, change);
+        const cost =
+          original.txn_type === "RECEIVE" ||
+          original.batch_cost_after_reversal_centavos !== null
+            ? await costBeforeLatestMovement(
+                connection,
+                original.batch_id,
+                id,
+                original.batch_cost_before_centavos,
+              )
+            : null;
+        if (cost !== null) {
+          await connection.query(
+            "UPDATE batches SET weighted_average_cost_centavos=$1,updated_at=now() WHERE id=$2",
+            [cost, original.batch_id],
+          );
+        }
         const {
           rows: [reversal],
         } = await connection.query(
-          `INSERT INTO transactions (txn_type,item_id,batch_id,qty_change,unit_cost_centavos,reason,related_txn_id,performed_by)
-           VALUES ('REVERSAL',$1,$2,$3,$4,$5,$6,$7) RETURNING *,unit_cost_centavos::float8 AS unit_cost_centavos`,
+          `INSERT INTO transactions (txn_type,item_id,batch_id,qty_change,unit_cost_centavos,reason,
+                                     related_txn_id,performed_by,batch_cost_before_centavos,batch_cost_after_reversal_centavos)
+           VALUES ('REVERSAL',$1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *,unit_cost_centavos::float8 AS unit_cost_centavos`,
           [
             batch.itemId,
             original.batch_id,
@@ -209,6 +270,8 @@ export function createTransactions(database: Pool) {
             reason,
             id,
             actorId,
+            cost === null ? null : batch.cost.toString(),
+            cost,
           ],
         );
         await connection.query(

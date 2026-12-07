@@ -94,7 +94,13 @@ const initialSearch = {
   include_inactive: false,
 };
 
-export function Catalog({ editable }: { editable: boolean }) {
+export function Catalog({
+  editable,
+  openStockDetail,
+}: {
+  editable: boolean;
+  openStockDetail?: (id: string) => void;
+}) {
   const [tab, setTab] = useState<CatalogTab>("items");
   const [categories, setCategories] = useState<Reference[]>([]);
   const [locations, setLocations] = useState<Reference[]>([]);
@@ -377,6 +383,17 @@ export function Catalog({ editable }: { editable: boolean }) {
             <ItemPanel
               key={detail.id}
               item={detail}
+              actions={
+                detail.is_active &&
+                openStockDetail && (
+                  <button
+                    type="button"
+                    onClick={() => openStockDetail(detail.id)}
+                  >
+                    Open stock actions
+                  </button>
+                )
+              }
               editable={editable && referencesReady}
               categories={categories}
               locations={locations}

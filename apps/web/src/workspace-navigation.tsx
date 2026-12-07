@@ -108,7 +108,6 @@ export function WorkspaceNavigation({
       }}
     >
       <div className="inventory-nav-group">
-        <span className="nav-label">Workspace</span>
         {primary.map(link)}
         <button
           className="inventory-more"
@@ -126,7 +125,6 @@ export function WorkspaceNavigation({
         className="inventory-nav-group inventory-secondary"
         data-open={open}
       >
-        <span className="nav-label">Records &amp; management</span>
         {secondary.map(link)}
       </div>
     </nav>

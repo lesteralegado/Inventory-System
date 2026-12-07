@@ -119,6 +119,8 @@ Batches are created through receiving, not directly.
 
 Response `201`: receipt summary with created batch IDs and transaction IDs. All lines commit or none do. A confirmed Receipt and its RECEIVE transactions are immutable; corrections use transaction reversals.
 
+The received date cannot be later than today in Asia/Manila.
+
 Clients may generate an optional UUID `confirmation_id` for each reviewed delivery. If the confirmation outcome is unknown, the same signed-in user can repeat the request with the same UUID and fields. The first successful request commits the Receipt, its RECEIVE transactions, and the Batch cost changes together. A replay returns the original Receipt and transaction IDs with `201` and leaves the ledger unchanged. Concurrent copies produce one Receipt. If the first request never commits, a valid retry can create the Receipt.
 
 Reusing a committed confirmation UUID with different validated fields returns `409 CONFLICT` on `confirmation_id` and saves nothing. Use a fresh UUID for a separate delivery, even if its delivery reference and Batch match a previous Receipt. Every submission still requires authentication, receiving permission, and CSRF validation. If the UUID is omitted, each successful request creates a new Receipt.
@@ -131,6 +133,12 @@ Receipts accept 1 to 50 lines. The date defaults to today in Asia/Manila. An exp
 |--------|------|------|-------------|
 | GET | /items/:id/issue-suggestion | any | Query: `quantity`. Returns FEFO allocation: `[{ batch_id, batch_number, expiry_date, available, take }]`. |
 | POST | /issues | ADMIN, MANAGER, STAFF | Body: `{ reference?, destination, lines: [{ item_id, quantity, batch_id?, authorized_receiver?, expired_override_reason? }] }`. The pilot accepts exactly one item line; if `batch_id` is omitted, FEFO allocation may split that item across batches. `expired_override_reason` is accepted only from MANAGER or ADMIN and is required for an expired batch. Returns created transactions. |
+
+The Issue, adjustment and disposal endpoints accept an optional UUID `confirmation_id`.
+Retry an unknown outcome with the same signed-in account, UUID and validated fields.
+A committed retry returns the original result, including any pending approval.
+Reusing the UUID for a different movement returns `409 CONFLICT`.
+Omitting it keeps the existing behavior of creating a separate movement per successful submission.
 
 FEFO excludes expired stock from automatic suggestions. To issue expired stock, a manager or administrator must explicitly select the batch and give a reason. Manual batch selection is audited. Issue responses include one transaction per batch.
 
@@ -200,7 +208,7 @@ All reports support `format=json` (default) or `format=csv`. CSV requires export
 | POST | /import/opening-stock/preview | ADMIN, MANAGER | Same pattern for opening stock |
 | POST | /import/opening-stock/:import_id/commit | ADMIN, MANAGER | |
 | GET | /export/items.csv | any with export permission | |
-| GET | /export/stock.csv | any with export permission | Current stock for all active items |
+| GET | /export/stock.csv | any with export permission | All active items by default. Optional list filters are `status`, `category_id`, `storage_location_id`, `q` and `sort`. Includes all matching rows. |
 | GET | /export/transactions.csv | any with export permission | Same filters as /transactions. Exports all matching rows with a UTF-8 BOM. |
 
 Transaction, item, stock and report CSV downloads share a concurrent export limit. Requests over the limit return `429 RATE_LIMITED`. Downloads that stop making network progress for 30 seconds are closed. A permitted HEAD request validates the filters and returns attachment headers without opening a cursor or recording a download.

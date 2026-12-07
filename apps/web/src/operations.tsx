@@ -388,7 +388,13 @@ export function Alerts({
   );
 }
 
-export function StockList({ openItem }: { openItem: OpenItem }) {
+export function StockList({
+  openItem,
+  canExport,
+}: {
+  openItem: OpenItem;
+  canExport: boolean;
+}) {
   const [filter, setFilter] = useState("");
   const [expanded, setExpanded] = useState(false);
   const [scanError, setScanError] = useState("");
@@ -505,6 +511,13 @@ export function StockList({ openItem }: { openItem: OpenItem }) {
           </button>
         )}
       </form>
+      {canExport && result.data && (
+        <div className="report-actions">
+          <a href={"/api/v1/export/stock.csv" + (filter ? "?" + filter : "")}>
+            Export stock CSV
+          </a>
+        </div>
+      )}
       {scanError && <p role="alert">{scanError}</p>}
       {(categories.failed || locations.failed) && (
         <p role="alert">
@@ -770,7 +783,10 @@ function StockItemPanel({
             )}
             {item.is_active && canAdjust && (
               <MovementForm
+                key={batchId ?? item.id}
+                draftKey={item.id}
                 batches={item.batches}
+                initialBatchId={batchId}
                 onApplied={onMovementApplied}
               />
             )}

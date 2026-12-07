@@ -1,7 +1,9 @@
 ﻿import type { Pool, PoolClient } from "pg";
 import { needsApproval } from "./approval-threshold.js";
+import { confirmMovement } from "./movement-confirmations.js";
 
 type Movement = {
+  confirmation_id?: string;
   batch_id: string;
   qty_change: number;
   reason: string;
@@ -132,48 +134,62 @@ async function audit(
 
 export function createMovements(database: Pool) {
   return {
-    async submit(actor: Actor, movement: Movement) {
-      return transaction(database, async (connection) => {
-        const batch = await lockBatch(connection, movement.batch_id);
-        checkBalance(batch.onHand, movement.qty_change);
-        const {
-          rows: [settings],
-        } = await connection.query<{
-          adjustment_approval_units: number;
-          adjustment_approval_percent: number;
-        }>(
-          "SELECT adjustment_approval_units, adjustment_approval_percent FROM settings WHERE id=1",
-        );
-        if (
-          !needsApproval(
-            movement.qty_change,
-            batch.onHand,
-            settings?.adjustment_approval_units ?? 10,
-            settings?.adjustment_approval_percent ?? 10,
-          )
-        ) {
-          return {
-            pending: false,
-            data: await apply(connection, actor, batch, movement),
-          };
-        }
-        const {
-          rows: [approval],
-        } = await connection.query<Approval>(
-          `INSERT INTO approvals (requested_by,batch_id,requested_txn_type,qty_change,reason,request_note)
+    async submit(actor: Actor, { confirmation_id, ...movement }: Movement) {
+      return transaction(database, (connection) =>
+        confirmMovement(
+          connection,
+          actor.id,
+          confirmation_id,
+          movement,
+          () =>
+            new MovementError(
+              409,
+              "CONFLICT",
+              "Confirmation belongs to a different movement",
+            ),
+          async () => {
+            const batch = await lockBatch(connection, movement.batch_id);
+            checkBalance(batch.onHand, movement.qty_change);
+            const {
+              rows: [settings],
+            } = await connection.query<{
+              adjustment_approval_units: number;
+              adjustment_approval_percent: number;
+            }>(
+              "SELECT adjustment_approval_units, adjustment_approval_percent FROM settings WHERE id=1",
+            );
+            if (
+              !needsApproval(
+                movement.qty_change,
+                batch.onHand,
+                settings?.adjustment_approval_units ?? 10,
+                settings?.adjustment_approval_percent ?? 10,
+              )
+            ) {
+              return {
+                pending: false,
+                data: await apply(connection, actor, batch, movement),
+              };
+            }
+            const {
+              rows: [approval],
+            } = await connection.query<Approval>(
+              `INSERT INTO approvals (requested_by,batch_id,requested_txn_type,qty_change,reason,request_note)
            VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
-          [
-            actor.id,
-            movement.batch_id,
-            movement.type,
-            movement.qty_change,
-            movement.reason,
-            movement.note,
-          ],
-        );
-        await audit(connection, actor, approval!.id, "CREATE", "PENDING");
-        return { pending: true, data: approval };
-      });
+              [
+                actor.id,
+                movement.batch_id,
+                movement.type,
+                movement.qty_change,
+                movement.reason,
+                movement.note,
+              ],
+            );
+            await audit(connection, actor, approval!.id, "CREATE", "PENDING");
+            return { pending: true, data: approval };
+          },
+        ),
+      );
     },
     async list(status: Status) {
       const { rows } = await database.query(

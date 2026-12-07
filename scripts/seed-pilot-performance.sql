@@ -21,6 +21,11 @@ VALUES (1, 'Performance fixture', 'Fixture DPO', 'dpo@example.test');
 INSERT INTO users (full_name, email, password_hash, role, privacy_acknowledged_at)
 VALUES ('=SUM(1,2)', 'performance@example.test', :'fixture_hash', 'MANAGER', now());
 
+INSERT INTO users (full_name, email, password_hash, role, privacy_acknowledged_at)
+SELECT 'Benchmark worker ' || worker, 'performance-' || worker || '@example.test',
+       :'fixture_hash', 'MANAGER', now()
+FROM generate_series(1, 4) AS worker;
+
 INSERT INTO storage_locations (code, name)
 SELECT 'PERF-' || location, 'Fixture location ' || location
 FROM generate_series(1, 10) location;
@@ -43,7 +48,7 @@ INSERT INTO batches (id, item_id, batch_number, expiry_date, weighted_average_co
 SELECT batch.id, batch.item_id, 'PERF-' || batch.number,
        (now() AT TIME ZONE 'Asia/Manila')::date + batch.number % 365 + 1,
        100, u.id
-FROM perf_batches batch CROSS JOIN users u;
+FROM perf_batches batch JOIN users u ON u.email = 'performance@example.test';
 
 INSERT INTO transactions (txn_type, item_id, batch_id, qty_change, unit_cost_centavos, performed_by, occurred_at, reason)
 SELECT CASE WHEN fixture.is_adjustment THEN 'ADJUST'::txn_type
@@ -60,7 +65,7 @@ JOIN perf_batches batch ON batch.number = (n - 1) % :'batch_count'::integer + 1
 CROSS JOIN LATERAL (VALUES (
   n > :'transaction_count'::integer - :'adjustment_count'::integer AND n > :'batch_count'::integer
 )) fixture(is_adjustment)
-CROSS JOIN users u;
+JOIN users u ON u.email = 'performance@example.test';
 COMMIT;
 
 ANALYZE;

@@ -31,6 +31,14 @@ test("a manager filters, exports, and prints a valuation report", async ({
               on_hand: "20",
               value_centavos: "4000",
             },
+            ...Array.from({ length: 100 }, (_, index) => ({
+              item_id: String(index),
+              sku: "X-" + index,
+              item_name: "Supply " + index,
+              category_name: "Medicines",
+              on_hand: "0",
+              value_centavos: "0",
+            })),
           ],
           categories: [
             {
@@ -51,9 +59,23 @@ test("a manager filters, exports, and prints a valuation report", async ({
         contentType: "text/csv",
         body: "sku,value\r\nC-01,4000\r\n",
       });
+    if (url.pathname.endsWith("/settings"))
+      return route.fulfill({ json: { clinic_name: "Clinic Inventory" } });
+    if (url.pathname.endsWith("/stock"))
+      return route.fulfill({ json: { data: [], meta: { total: 0 } } });
+    if (url.pathname.endsWith("/dashboard"))
+      return route.fulfill({
+        json: {
+          near_expiry_days: 90,
+          counts: { OUT: 0, LOW: 0, NEAR_EXPIRY: 0, EXPIRED_WITH_STOCK: 0 },
+          alerts: [],
+          transactions: [],
+        },
+      });
     return route.fulfill({ status: 404, json: {} });
   });
   await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
   await page.getByRole("button", { name: "Reports", exact: true }).click();
   await page.getByText("Full inventory downloads").click();
   await expect(
@@ -63,7 +85,13 @@ test("a manager filters, exports, and prints a valuation report", async ({
   await page.getByLabel("As of").fill("2025-01-03");
   await page.getByLabel("Category", { exact: true }).selectOption("medicine");
   await page.getByRole("button", { name: "Run report" }).click();
-  await expect(page.getByRole("cell", { name: "Cotton" })).toBeVisible();
+  const results = page.getByRole("table", { name: "Results by item" });
+  await expect(results.getByRole("cell", { name: "Cotton" })).toBeVisible();
+  await expect(results.getByRole("row")).toHaveCount(101);
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(results.getByRole("cell", { name: "Supply 99" })).toBeVisible();
+  await expect(results.getByRole("row")).toHaveCount(2);
+  await page.getByRole("button", { name: "Previous", exact: true }).click();
   await expect(page.getByText(/As of .*2025 · Medicines/)).toBeVisible();
   const link = page.getByRole("link", { name: "Export valuation CSV" });
   await expect(link).toHaveAttribute(
@@ -102,6 +130,10 @@ test("a manager filters, exports, and prints a valuation report", async ({
   ).toBeHidden();
   await expect(page.getByRole("button", { name: "Run report" })).toBeHidden();
   await expect(link).toBeHidden();
+  await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+  await expect(results.getByRole("row")).toHaveCount(102);
+  await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+  await expect(results.getByRole("row")).toHaveCount(101);
   const pdf = await page.pdf({
     path: info.outputPath("valuation-report.pdf"),
     format: "A4",

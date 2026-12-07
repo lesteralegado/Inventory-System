@@ -17,12 +17,23 @@ const prefix = origin + "/api/v1";
 const proxyHeaders = { "X-Forwarded-Proto": "https" };
 const concurrency = 4;
 const sessions = [];
+const readyBy = performance.now() + 30_000;
+while (true) {
+  const health = await fetch(prefix + "/health", {
+    headers: proxyHeaders,
+    signal: AbortSignal.timeout(2000),
+  }).catch(() => undefined);
+  await health?.body?.cancel();
+  if (health?.ok) break;
+  assert(performance.now() < readyBy, "Fixture API did not become healthy");
+  await pause(500);
+}
 for (let worker = 0; worker < concurrency; worker++) {
   const signedIn = await fetch(prefix + "/auth/login", {
     method: "POST",
     headers: { ...proxyHeaders, "Content-Type": "application/json" },
     body: JSON.stringify({
-      email: "performance@example.test",
+      email: `performance-${worker + 1}@example.test`,
       password: process.env.PERF_PASSWORD,
     }),
   });

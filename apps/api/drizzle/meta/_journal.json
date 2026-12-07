@@ -64,6 +64,20 @@
       "when": 1796256000000,
       "tag": "0008_aggregate_batch_stock_before_join",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796601600000,
+      "tag": "0009_movement_confirmations",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796688000000,
+      "tag": "0010_reversal_valuation",
+      "breakpoints": true
     }
   ]
 }

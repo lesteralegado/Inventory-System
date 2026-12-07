@@ -45,15 +45,7 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
   const password = "fixture-password-only";
 
   beforeAll(async () => {
-    await initializeTestSchema(database, schema, [
-      "0000_user_lifecycle",
-      "0001_item_catalog",
-      "0002_receiving",
-      "0003_operational_stock",
-      "0006_login_history",
-      "0007_receipt_confirmations",
-      "0008_aggregate_batch_stock_before_join",
-    ]);
+    await initializeTestSchema(database, schema);
     await database.query(
       "INSERT INTO settings (id, clinic_name, dpo_name, dpo_email) VALUES (1, 'Test clinic', 'Clinic DPO', 'dpo@example.test')",
     );
@@ -1012,6 +1004,16 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authentication", () => {
         after_data: null,
       })),
     );
+    const filtered = await agent
+      .get("/api/v1/export/stock.csv?q=STK-8&status=LOW")
+      .expect(200);
+    expect(filtered.text.trim().split(/\r?\n/)).toHaveLength(2);
+    expect(filtered.text).toContain(item.id);
+    const empty = await agent
+      .get("/api/v1/export/stock.csv?q=STK-8&status=OUT")
+      .expect(200);
+    expect(empty.text.trim().split(/\r?\n/)).toHaveLength(1);
+    await agent.get("/api/v1/export/stock.csv?page=1").expect(400);
     for (const type of ["LOW", "OUT", "NEAR_EXPIRY", "EXPIRED_WITH_STOCK"]) {
       const alerts = (
         await agent.get(`/api/v1/alerts?type=${type}`).expect(200)

@@ -2,17 +2,23 @@ import { LoadingRows } from "./loading-rows.js";
 import { adjustmentReasons, disposalReasons } from "@clinic-inventory/shared";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { ItemDetail } from "./catalog.js";
-import { api } from "./forms.js";
+import { api, ApiError } from "./forms.js";
+import { movementDrafts } from "./movement-drafts.js";
+import { captureStockSession } from "./offline.js";
+import { formatClinicDate } from "./clinic-dates.js";
 import "./stock-movements.css";
 
 type MovementType = "ADJUST" | "DISPOSE";
 type Status = "PENDING" | "APPROVED" | "REJECTED";
 type Batch = ItemDetail["batches"][number];
 type Movement = {
+  confirmation_id: string;
   batch_id: string;
   reason: string;
   note: string;
   change: number;
+  batchNumber: string;
+  expiryDate?: string | null;
 };
 interface Approval {
   id: string;
@@ -33,24 +39,39 @@ interface Approval {
 }
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : "Unable to complete the request.";
+const pendingMovements = movementDrafts<{
+  type: MovementType;
+  review: Movement;
+}>();
 
 export function MovementForm({
   batches,
+  initialBatchId,
+  draftKey,
   onApplied,
 }: {
   batches: Batch[];
+  initialBatchId?: string;
+  draftKey: string;
   onApplied: (transactionId: string) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const [type, setType] = useState<MovementType>("ADJUST");
-  const [batchId, setBatchId] = useState("");
+  const [pending] = useState(() => pendingMovements.get(draftKey));
+  const [open, setOpen] = useState(Boolean(pending));
+  const [type, setType] = useState<MovementType>(pending?.type ?? "ADJUST");
+  const [batchId, setBatchId] = useState(
+    pending?.review.batch_id ?? initialBatchId,
+  );
   const [quantity, setQuantity] = useState("");
   const [reason, setReason] = useState("");
-  const [review, setReview] = useState<Movement>();
+  const [review, setReview] = useState(pending?.review);
+  const [uncertain, setUncertain] = useState(Boolean(pending));
   const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const batch = batches.find(({ id }) => id === batchId) ?? batches[0];
+  const batch =
+    batchId === undefined
+      ? batches[0]
+      : batches.find(({ id }) => id === batchId);
   const change = Number(quantity) * (type === "DISPOSE" ? -1 : 1);
   const resulting = (batch?.on_hand ?? 0) + change;
 
@@ -78,12 +99,22 @@ export function MovementForm({
       setError("Enter a note for Other.");
       return;
     }
-    setReview({ batch_id: batch.id, change, reason, note });
+    setReview({
+      confirmation_id: crypto.randomUUID(),
+      batch_id: batch.id,
+      change,
+      reason,
+      note,
+      batchNumber: batch.batch_number,
+      expiryDate: batch.expiry_date,
+    });
   }
 
   async function confirm() {
     if (!review || busy) return;
-    const { change, ...fields } = review;
+    const { change, confirmation_id, batch_id, reason, note } = review;
+    const isCurrentSession = captureStockSession();
+    pendingMovements.set(draftKey, { type, review });
     setBusy(true);
     setError("");
     try {
@@ -91,12 +122,18 @@ export function MovementForm({
         type === "DISPOSE" ? "/disposals" : "/adjustments",
         "POST",
         {
-          ...fields,
+          confirmation_id,
+          batch_id,
+          reason,
+          note,
           ...(type === "DISPOSE"
             ? { quantity: -change }
             : { qty_change: change }),
         },
       );
+      if (!isCurrentSession()) return;
+      pendingMovements.delete(draftKey);
+      setUncertain(false);
       setReview(undefined);
       setQuantity("");
       setReason("");
@@ -109,6 +146,23 @@ export function MovementForm({
         onApplied(pending.id);
       }
     } catch (cause) {
+      if (!isCurrentSession()) return;
+      if (
+        !(
+          cause instanceof ApiError &&
+          cause.status !== undefined &&
+          cause.status < 500
+        ) ||
+        (uncertain && [401, 403, 429].includes(cause.status))
+      ) {
+        setUncertain(true);
+        setError(
+          "The movement could not be confirmed. Retry this confirmation to check whether it saved.",
+        );
+        return;
+      }
+      pendingMovements.delete(draftKey);
+      setUncertain(false);
       setReview(undefined);
       setError(errorMessage(cause));
     } finally {
@@ -116,7 +170,7 @@ export function MovementForm({
     }
   }
 
-  if (!batches.length) return null;
+  if (!batches.length && !review) return null;
   return (
     <section className="movement-panel" aria-label="Stock movement">
       {!open && (
@@ -164,7 +218,9 @@ export function MovementForm({
                 <select
                   value={batch?.id ?? ""}
                   onChange={(event) => setBatchId(event.target.value)}
+                  required
                 >
+                  {!batch && <option value="">Select a batch</option>}
                   {batches.map(({ id, batch_number, on_hand }) => (
                     <option value={id} key={id}>
                       {batch_number} · {on_hand} on hand
@@ -235,13 +291,19 @@ export function MovementForm({
             <div className="movement-fields">
               <h3>Review {type === "DISPOSE" ? "disposal" : "adjustment"}</h3>
               <p>
-                Batch {batch?.batch_number} · {batch?.on_hand} on hand →{" "}
-                {resulting} if applied
+                Batch {review.batchNumber} · {Math.abs(review.change)} units{" "}
+                {review.change < 0 ? "removed" : "added"}
               </p>
+              {review.expiryDate && (
+                <p>Expires {formatClinicDate(review.expiryDate)}</p>
+              )}
               <p>Reason: {review.reason}</p>
               {review.note && <p>Note: {review.note}</p>}
               <div className="movement-actions">
-                <button disabled={busy} onClick={() => setReview(undefined)}>
+                <button
+                  disabled={busy || uncertain}
+                  onClick={() => setReview(undefined)}
+                >
                   Back to movement
                 </button>
                 <button
@@ -249,7 +311,11 @@ export function MovementForm({
                   disabled={busy}
                   onClick={() => void confirm()}
                 >
-                  {busy ? "Submitting…" : "Confirm movement"}
+                  {busy
+                    ? "Submitting…"
+                    : uncertain
+                      ? "Retry confirmation"
+                      : "Confirm movement"}
                 </button>
               </div>
             </div>

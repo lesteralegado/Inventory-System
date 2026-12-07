@@ -1,6 +1,8 @@
 import type { Pool } from "pg";
 import { csvCursorQueryTimeoutMs, queryRows } from "./query-rows.js";
 
+import { stockSelection } from "./stock.js";
+
 const item = "i.id AS item_id,i.sku,i.name AS item_name";
 const range =
   "t.occurred_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Manila') AND t.occurred_at < (($2::date+1)::timestamp AT TIME ZONE 'Asia/Manila')";
@@ -12,6 +14,7 @@ type Ledger = {
   category_id: string;
   category_name: string;
   qty_change: number | string;
+  reversal_cost: string | null;
 } & (
   | { txn_type: string; unit_cost_centavos: string; current_cost: null }
   | { txn_type: null; unit_cost_centavos: null; current_cost: string }
@@ -57,17 +60,18 @@ export function createReports(db: Pool) {
           WHERE occurred_at >= (($1::date+1)::timestamp AT TIME ZONE 'Asia/Manila')
         ), ledger AS (
           SELECT t.item_id,t.batch_id,t.txn_type::text,t.qty_change::bigint,t.unit_cost_centavos,
-            t.occurred_at,t.created_at,t.receipt_line,t.id,NULL::bigint AS current_cost
+            t.occurred_at,t.created_at,t.receipt_line,t.id,NULL::bigint AS current_cost,
+            t.batch_cost_after_reversal_centavos AS reversal_cost
           FROM transactions t JOIN future USING (batch_id)
           WHERE t.occurred_at < (($1::date+1)::timestamp AT TIME ZONE 'Asia/Manila')
           UNION ALL
-          SELECT t.item_id,t.batch_id,NULL,sum(t.qty_change),NULL,NULL,NULL,NULL,NULL,b.weighted_average_cost_centavos
+          SELECT t.item_id,t.batch_id,NULL,sum(t.qty_change),NULL,NULL,NULL,NULL,NULL,b.weighted_average_cost_centavos,NULL
           FROM transactions t JOIN batches b ON b.id=t.batch_id
           LEFT JOIN future f ON f.batch_id=t.batch_id
           WHERE f.batch_id IS NULL
           GROUP BY t.item_id,t.batch_id,b.weighted_average_cost_centavos
         )
-        SELECT ${item},t.batch_id,t.txn_type,t.qty_change,t.unit_cost_centavos,
+        SELECT ${item},t.batch_id,t.txn_type,t.qty_change,t.unit_cost_centavos,t.reversal_cost,
           c.id AS category_id,c.name AS category_name,t.current_cost
         FROM ledger t JOIN items i ON i.id=t.item_id JOIN categories c ON c.id=i.category_id
         WHERE ($2::uuid IS NULL OR c.id=$2)
@@ -95,9 +99,10 @@ export function createReports(db: Pool) {
       }
       const change = BigInt(row.qty_change);
       const qty = batchQty + change;
+      const recordedCost = row.current_cost ?? row.reversal_cost;
       batchCost =
-        row.current_cost !== null
-          ? BigInt(row.current_cost)
+        recordedCost !== null
+          ? BigInt(recordedCost)
           : row.txn_type === "RECEIVE"
             ? batchQty > 0n
               ? (batchQty * batchCost +
@@ -277,11 +282,22 @@ export function createReports(db: Pool) {
       FROM items i JOIN categories c ON c.id=i.category_id
         LEFT JOIN storage_locations l ON l.id=i.storage_location_id ORDER BY i.name,i.id
     `),
-    stock: () =>
-      readOrStream(`
-      SELECT ${item},c.name AS category_name,i.unit,i.reorder_level,s.on_hand::text,l.code AS storage_location
-      FROM items i JOIN categories c ON c.id=i.category_id JOIN v_item_stock s ON s.item_id=i.id
-      LEFT JOIN storage_locations l ON l.id=i.storage_location_id WHERE i.is_active ORDER BY i.name,i.id
-    `),
+    stock: (filters: Parameters<typeof stockSelection>[0]) => {
+      const { where, args, order } = stockSelection(filters);
+      return readOrStream(
+        `WITH balances AS (
+          SELECT i.*,c.name AS category_name,l.code AS storage_location,s.on_hand,
+            CASE WHEN s.on_hand = 0 THEN 'OUT'
+                 WHEN s.on_hand > 0 AND s.on_hand <= i.reorder_level THEN 'LOW' ELSE 'OK' END AS status
+          FROM items i JOIN categories c ON c.id=i.category_id
+          JOIN v_item_stock s ON s.item_id=i.id
+          LEFT JOIN storage_locations l ON l.id=i.storage_location_id
+        )
+        SELECT id AS item_id,sku,name AS item_name,category_name,unit,reorder_level,
+          on_hand::text,storage_location
+        FROM balances ${where} ORDER BY ${order}`,
+        args,
+      );
+    },
   };
 }

@@ -23,7 +23,13 @@ import {
 } from "./accounts.js";
 import { clearMovementDrafts } from "./movement-drafts.js";
 import { GlobalItemSearch } from "./scanner.js";
-import { api, reportApiFailure, reportConnectionFailure } from "./forms.js";
+import {
+  api,
+  reportApiFailure,
+  reportConnectionFailure,
+  resetApiSession,
+  sessionExpired,
+} from "./forms.js";
 import "./operations.css";
 import "./workspace.css";
 import { WorkspaceNavigation, type View } from "./workspace-navigation.js";
@@ -219,6 +225,7 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
   useEffect(() => {
     function recheckAccount(event: StorageEvent) {
       if (event.key !== sessionChangeKey) return;
+      resetApiSession();
       clearMovementDrafts();
       setUser(null);
       setClinicName("");
@@ -244,6 +251,26 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
     }
     setUser(account);
   }
+
+  useEffect(() => {
+    function expireSession() {
+      invalidateStockSnapshot();
+      setUser(null);
+      setClinicName("");
+      setRecentIssueDestinations([]);
+      setItemId(undefined);
+      setIssueItem(undefined);
+      setReceiveChoice(undefined);
+      setView("dashboard");
+      showReceipt(null);
+      setRetrySignIn(false);
+      setError("Your session expired. Sign in again to continue.");
+      notifyAccountChange();
+    }
+    if (!user) return;
+    window.addEventListener(sessionExpired, expireSession);
+    return () => window.removeEventListener(sessionExpired, expireSession);
+  }, [user]);
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -360,22 +387,19 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
             <span>Clinic Inventory</span>
           </div>
         )}
-        {signedIn &&
-          user &&
-          !user.must_change_password &&
-          user.privacy_acknowledged_at && (
-            <GlobalItemSearch openItem={openItem} />
-          )}
         {signedIn && user && (
-          <div className="inventory-account">
-            <button
-              onClick={() => navigate("account")}
-              aria-current={view === "account" ? "page" : undefined}
-            >
-              {user.full_name}
-              <span>My profile</span>
-            </button>
-            <button onClick={() => void signOut()}>Sign out</button>
+          <div className="workspace-toolbar">
+            <GlobalItemSearch openItem={openItem} />
+            <div className="inventory-account">
+              <button
+                onClick={() => navigate("account")}
+                aria-current={view === "account" ? "page" : undefined}
+              >
+                {user.full_name}
+                <span>My profile</span>
+              </button>
+              <button onClick={() => void signOut()}>Sign out</button>
+            </div>
           </div>
         )}
       </header>
@@ -487,6 +511,11 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
                       ) : view === "catalog" ? (
                         <Catalog
                           editable={user.permissions.includes("catalog")}
+                          openStockDetail={
+                            user.permissions.includes("move")
+                              ? openItem
+                              : undefined
+                          }
                         />
                       ) : view === "import" &&
                         user.permissions.includes("import") ? (
@@ -519,7 +548,10 @@ function Inventory({ reconnected }: { reconnected: boolean }) {
                           openTransaction={openTransaction}
                         />
                       ) : view === "stock" ? (
-                        <StockList openItem={openItem} />
+                        <StockList
+                          openItem={openItem}
+                          canExport={user.permissions.includes("export")}
+                        />
                       ) : view === "alerts" ? (
                         <Alerts initialType={alertType} openItem={openItem} />
                       ) : view === "settings" && user.role === "ADMIN" ? (

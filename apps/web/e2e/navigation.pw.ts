@@ -56,6 +56,48 @@ test("reloading with an active session never shows the sign-in form", async ({
   await expect(navigation).toBeVisible();
 });
 
+test("an expired session removes the workspace and its cached stock", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/auth/me", (route) =>
+    route.fulfill({
+      json: {
+        id: "clerk",
+        role: "STAFF",
+        permissions: ["view", "move"],
+        privacy_acknowledged_at: "2026-01-01",
+      },
+    }),
+  );
+  await page.route("**/api/v1/stock?*", (route) =>
+    route.fulfill({
+      json: { data: [], meta: { page: 1, page_size: 25, total: 0 } },
+    }),
+  );
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+  await page.waitForFunction(() =>
+    sessionStorage.getItem("clinic-stock-snapshot"),
+  );
+  await page.route("**/api/v1/stock?*", (route) =>
+    route.fulfill({
+      status: 401,
+      json: { error: { code: "UNAUTHENTICATED" } },
+    }),
+  );
+  await page.getByRole("button", { name: "Stock", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await expect(
+    page.getByText("Your session expired. Sign in again to continue."),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("navigation", { name: "Inventory" }),
+  ).toBeHidden();
+  expect(
+    await page.evaluate(() => sessionStorage.getItem("clinic-stock-snapshot")),
+  ).toBeNull();
+});
+
 test("a failed session check can recover without asking staff to sign in again", async ({
   page,
 }) => {
@@ -258,7 +300,20 @@ test("staff open stock alerts and open an exact item from global search on a pho
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Low stock 1" })).toBeVisible();
   await page.screenshot({ path: info.outputPath("dashboard-phone.png") });
-  await page.setViewportSize({ width: 1440, height: 900 });
+  for (const width of [641, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const search = await page
+      .getByRole("searchbox", {
+        name: "Search inventory by name, SKU or barcode",
+      })
+      .boundingBox();
+    const heading = await page
+      .getByRole("heading", { name: "Dashboard" })
+      .boundingBox();
+    expect(search).not.toBeNull();
+    expect(heading).not.toBeNull();
+    expect(Math.abs(search!.x - heading!.x)).toBeLessThan(1);
+  }
   await page.screenshot({ path: info.outputPath("dashboard-desktop.png") });
   await page.setViewportSize({ width: 360, height: 800 });
   const navigation = page.getByRole("navigation", { name: "Inventory" });
@@ -281,7 +336,9 @@ test("staff open stock alerts and open an exact item from global search on a pho
   await page.getByRole("button", { name: "Low stock 1" }).click();
   const type = page.getByLabel("Alert type");
   await expect(type).toHaveValue("LOW");
-  await expect(page.getByRole("status")).toHaveText("1 matching stock alert");
+  await expect(
+    page.getByRole("status").filter({ hasText: "1 matching stock alert" }),
+  ).toBeVisible();
   await expect(
     page.getByRole("listitem").filter({ hasText: "Gloves" }),
   ).toContainText("Low stock");
@@ -602,13 +659,19 @@ test("sign-in distinguishes service, credential, lockout, and rate-limit failure
   expect(result.violations).toEqual([]);
 
   status = 423;
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.getByLabel("Password", { exact: true }).fill("test-input");
+  await page
+    .getByRole("button", { name: "Sign in", exact: true })
+    .press("Enter");
   await expect(page.getByRole("alert")).toContainText(
     "Account temporarily locked",
   );
 
   status = 429;
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.getByLabel("Password", { exact: true }).fill("test-input");
+  await page
+    .getByRole("button", { name: "Sign in", exact: true })
+    .press("Enter");
   await expect(page.getByRole("alert")).toContainText(
     "Too many sign-in attempts",
   );
