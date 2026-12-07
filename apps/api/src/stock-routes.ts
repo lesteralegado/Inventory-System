@@ -7,13 +7,14 @@ const page = z.strictObject({
   page: z.coerce.number().int().min(1).max(21474836).default(1),
   page_size: z.coerce.number().int().min(1).max(100).default(25),
 });
-const stockQuery = page.extend({
+export const stockFilters = z.strictObject({
   sort: z.enum(["name", "-name"]).default("name"),
   status: z.enum(["OK", "LOW", "OUT"]).optional(),
   category_id: z.uuid().optional(),
   storage_location_id: z.uuid().optional(),
   q: z.string().trim().max(200).optional(),
 });
+const stockQuery = page.extend(stockFilters.shape);
 const batchesQuery = page.extend({
   expired: z.stringbool().optional(),
   with_stock: z.stringbool().default(true),

@@ -2,13 +2,24 @@ import type { Pool } from "pg";
 import { itemReferences, itemSource, selectedItemStock } from "./catalog.js";
 
 type Page = { page: number; page_size: number };
-type StockFilter = Page & {
+type StockFilters = {
   sort: "name" | "-name";
   status?: string;
   category_id?: string;
   storage_location_id?: string;
   q?: string;
 };
+
+export function stockSelection(query: StockFilters) {
+  return {
+    where: `WHERE is_active ${query.status ? "AND status = $1" : "AND $1::text IS NULL"}
+      AND ($2::uuid IS NULL OR category_id = $2)
+      AND ($3::uuid IS NULL OR storage_location_id = $3)
+      AND ($4::text IS NULL OR strpos(lower(concat_ws(' ', name, sku, generic_name, barcode)), lower($4)) > 0)`,
+    args: [query.status, query.category_id, query.storage_location_id, query.q],
+    order: query.sort === "-name" ? "name DESC, item_id" : "name, item_id",
+  };
+}
 
 export const alertTypes = [
   "EXPIRED_WITH_STOCK",
@@ -83,19 +94,16 @@ export function createStock(database: Pool) {
   }
 
   return {
-    items(query: StockFilter) {
+    items(query: Page & StockFilters) {
       const source = query.status ? itemSource : itemReferences;
       const fields = query.status
         ? stockItemFields
         : "id AS item_id, catalog.*";
+      const { where, args, order } = stockSelection(query);
       return paged(
-        `SELECT ${fields} FROM (${source}) catalog
-         WHERE is_active ${query.status ? "AND status = $1" : "AND $1::text IS NULL"}
-           AND ($2::uuid IS NULL OR category_id = $2)
-           AND ($3::uuid IS NULL OR storage_location_id = $3)
-           AND ($4::text IS NULL OR strpos(lower(concat_ws(' ', name, sku, generic_name, barcode)), lower($4)) > 0)`,
-        query.sort === "-name" ? "name DESC, item_id" : "name, item_id",
-        [query.status, query.category_id, query.storage_location_id, query.q],
+        `SELECT ${fields} FROM (${source}) catalog ${where}`,
+        order,
+        args,
         query,
         query.status
           ? undefined

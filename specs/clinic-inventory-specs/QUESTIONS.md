@@ -183,3 +183,17 @@ Agents log unresolved ambiguities here. Format:
 - Question: Where should scrubbed browser diagnostics be collected while the retained staging log destination is being verified?
 - Option chosen (temporary): Send only the HTTP status and optional request ID to the same-origin intake. Emit the validated event into the application log for the staging log stream. Verify the retained destination and its effective 90-day policy during staging acceptance.
 - Owner to confirm: Project maintainer and data protection officer.
+
+## 2026-12-07: Effective dates and receipt corrections
+
+- Spec references: FR-RCV-001, FR-RCV-005, FR-STOCK-001, FR-TXN-002, and FR-REP-001.
+- Question: May a future-dated receipt affect available stock, and how should a reversal affect moving-average valuation if other movements have already used that cost?
+- Implemented on the candidate: Future Manila received dates are rejected. Reversing the latest receipt restores the batch cost from before that receipt. The inventory and accounting owners still need to define the treatment of intervening movements and historical corrections.
+- Owners to confirm: Clinic inventory manager and accounting owner.
+
+## 2026-12-07: Filtered stock export
+
+- Spec references: UI section 3.3, API section 15 and FR-IMP-004.
+- Question: How should the Stock screen export its current filters while the shared stock CSV endpoint supplies all active items?
+- Implemented on the candidate: Stock CSV uses the applied worklist filters. A download without filters includes all active items.
+- Owner to confirm: Project maintainer and clinic inventory manager.

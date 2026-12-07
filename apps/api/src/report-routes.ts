@@ -1,3 +1,4 @@
+import { stockFilters } from "./stock-routes.js";
 import { Router, type Request, type Response } from "express";
 import type { Pool } from "pg";
 import { z } from "zod";
@@ -174,7 +175,7 @@ export function createReportRoutes(database: Pool) {
   register("items", empty, itemCsvColumns, reports.items, false);
   register(
     "stock",
-    empty,
+    stockFilters,
     [
       ...item,
       "category_name",

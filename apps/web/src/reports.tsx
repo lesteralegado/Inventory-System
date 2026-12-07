@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { flushSync } from "react-dom";
 import { api } from "./forms.js";
 import {
   clinicDateInput,
@@ -85,69 +86,108 @@ function cell(key: string, value: Row[string] | undefined) {
   return value;
 }
 
+const reportPageSize = 100;
+
 function ReportTable({
   label,
   columns,
   rows,
+  paginate = false,
 }: {
   label: string;
   columns: Column[];
   rows: Row[];
+  paginate?: boolean;
 }) {
+  const [page, setPage] = useState(0);
+  const [printing, setPrinting] = useState(false);
+  const first = page * reportPageSize;
+  const end = Math.min(first + reportPageSize, rows.length);
+  const paginated = paginate && rows.length > reportPageSize;
+  useEffect(() => {
+    if (!paginated) return;
+    const expand = () => flushSync(() => setPrinting(true));
+    const collapse = () => setPrinting(false);
+    window.addEventListener("beforeprint", expand);
+    window.addEventListener("afterprint", collapse);
+    return () => {
+      window.removeEventListener("beforeprint", expand);
+      window.removeEventListener("afterprint", collapse);
+    };
+  }, [paginated]);
+  const visibleRows = paginated && !printing ? rows.slice(first, end) : rows;
   return (
-    <div
-      className="ops-table report-table mobile-card-table"
-      role="region"
-      aria-label={label}
-      tabIndex={0}
-    >
-      <table role="table">
-        <caption>{label}</caption>
-        <thead role="rowgroup">
-          <tr role="row">
-            {columns.map(([key, title]) => (
-              <th
-                role="columnheader"
-                key={key}
-                scope="col"
-                data-numeric={numeric(key)}
-              >
-                {title}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody role="rowgroup">
-          {rows.map((row) => (
-            <tr
-              role="row"
-              key={
-                String(
-                  row.transaction_id ??
-                    row.batch_id ??
-                    row.item_id ??
-                    row.category_id ??
-                    row.reason,
-                ) +
-                ":" +
-                (row.destination ?? "")
-              }
-            >
+    <>
+      <div
+        className="ops-table report-table mobile-card-table"
+        role="region"
+        aria-label={label}
+        tabIndex={0}
+      >
+        <table role="table">
+          <caption>{label}</caption>
+          <thead role="rowgroup">
+            <tr role="row">
               {columns.map(([key, title]) => (
-                <td
-                  role="cell"
+                <th
+                  role="columnheader"
                   key={key}
-                  data-column={title}
+                  scope="col"
                   data-numeric={numeric(key)}
                 >
-                  {cell(key, row[key])}
-                </td>
+                  {title}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody role="rowgroup">
+            {visibleRows.map((row) => (
+              <tr
+                role="row"
+                key={
+                  String(
+                    row.transaction_id ??
+                      row.batch_id ??
+                      row.item_id ??
+                      row.category_id ??
+                      row.reason,
+                  ) +
+                  ":" +
+                  (row.destination ?? "")
+                }
+              >
+                {columns.map(([key, title]) => (
+                  <td
+                    role="cell"
+                    key={key}
+                    data-column={title}
+                    data-numeric={numeric(key)}
+                  >
+                    {cell(key, row[key])}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {paginated && !printing && (
+        <nav className="report-actions" aria-label={label + " pages"}>
+          <button onClick={() => setPage(page - 1)} disabled={page === 0}>
+            Previous
+          </button>
+          <span role="status">
+            {first + 1} to {end} of {rows.length}
+          </span>
+          <button
+            onClick={() => setPage(page + 1)}
+            disabled={end === rows.length}
+          >
+            Next
+          </button>
+        </nav>
+      )}
+    </>
   );
 }
 
@@ -375,6 +415,7 @@ function ReportPanel({
                 }
                 columns={columns}
                 rows={result.data}
+                paginate
               />
               {!!result.categories?.length && (
                 <ReportTable

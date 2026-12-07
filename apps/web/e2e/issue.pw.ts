@@ -66,9 +66,11 @@ for (const scanner of ["USB", "camera"]) {
           ],
         }),
     );
+    const confirmationIds: string[] = [];
     let writes = 0;
     await page.route("**/api/v1/issues", (route) => {
       writes++;
+      confirmationIds.push(route.request().postDataJSON().confirmation_id);
       expect(route.request().postDataJSON()).toMatchObject({
         destination: "Treatment room",
         expected_allocation: [
@@ -83,6 +85,8 @@ for (const scanner of ["USB", "camera"]) {
           },
         ],
       });
+      if (scanner === "camera" && writes === 1)
+        return route.fulfill({ status: 503 });
       if (scanner === "USB" && writes === 1) {
         return route.fulfill({
           status: 409,
@@ -213,6 +217,8 @@ for (const scanner of ["USB", "camera"]) {
       await review.press("Enter");
       await expect(reviewRegion).toBeFocused();
       await confirm.press("Enter");
+    } else {
+      await page.getByRole("button", { name: "Retry confirmation" }).click();
     }
     await expect(page.getByRole("status")).toContainText("Issued 5 box");
     await expect(
@@ -221,6 +227,10 @@ for (const scanner of ["USB", "camera"]) {
     await expect(
       page.getByRole("button", { name: "View transaction 1" }),
     ).toBeVisible();
-    expect(writes).toBe(scanner === "USB" ? 2 : 1);
+    expect(writes).toBe(2);
+    expect(confirmationIds[0]).toMatch(/^[a-f0-9-]{36}$/i);
+    if (scanner === "USB")
+      expect(confirmationIds[1]).not.toBe(confirmationIds[0]);
+    else expect(confirmationIds[1]).toBe(confirmationIds[0]);
   });
 }

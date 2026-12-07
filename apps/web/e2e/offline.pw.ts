@@ -325,6 +325,13 @@ for (const signOutInAnotherTab of [false, true]) {
         page.getByRole("heading", { name: "Clinic", exact: true }),
       ).toBeVisible();
 
+      await page.waitForFunction(() => {
+        const snapshot = sessionStorage.getItem("clinic-stock-snapshot");
+        return (
+          snapshot?.startsWith("{") &&
+          JSON.parse(snapshot).rows[0]?.on_hand === 20
+        );
+      });
       // Leave the original confirmation in flight while viewing the new
       // session's cached stock.
       await page.evaluate(() => window.dispatchEvent(new Event("offline")));

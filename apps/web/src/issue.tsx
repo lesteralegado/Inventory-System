@@ -26,6 +26,7 @@ type Allocation = {
   take: number;
 };
 type Review = {
+  confirmation_id: string;
   allocations: Allocation[];
   destination: string;
   reference: string;
@@ -61,6 +62,7 @@ type IssueDraft = {
   fields: typeof emptyFields;
 };
 const issueDrafts = movementDrafts<IssueDraft>();
+const pendingIssues = movementDrafts<{ item: Item; review: Review }>();
 async function restoreIssue(saved: IssueDraft) {
   let item: ItemDetail | undefined;
   if (saved.itemId) {
@@ -87,6 +89,8 @@ async function restoreIssue(saved: IssueDraft) {
   return { ...saved, initialItem, batchId, warning };
 }
 export default function IssueStock(props: IssueProps) {
+  const [pending] = useState(() => pendingIssues.get(props.userId));
+  if (pending) return <IssueForm {...props} pending={pending} />;
   return (
     <DraftRecovery
       key={props.userId}
@@ -117,8 +121,14 @@ function IssueForm({
   destinations,
   onDestination,
   restored,
-}: IssueProps & { restored?: Awaited<ReturnType<typeof restoreIssue>> }) {
-  const [item, setItem] = useState<Item | undefined>(initialItem);
+  pending,
+}: IssueProps & {
+  restored?: Awaited<ReturnType<typeof restoreIssue>>;
+  pending?: { item: Item; review: Review };
+}) {
+  const [item, setItem] = useState<Item | undefined>(
+    pending?.item ?? initialItem,
+  );
   const [batches, setBatches] = useState(initialItem?.batches ?? []);
   const [batchId, setBatchId] = useState(restored?.batchId ?? "");
   const [search, setSearch] = useState(restored?.search ?? "");
@@ -133,7 +143,8 @@ function IssueForm({
     key: string;
     batches: Allocation[];
   }>();
-  const [review, setReview] = useState<Review>();
+  const [review, setReview] = useState(pending?.review);
+  const [uncertain, setUncertain] = useState(Boolean(pending));
   const reviewRegion = useRef<HTMLElement>(null);
   const reviewButton = useRef<HTMLButtonElement>(null);
   const resumeEditing = useRef(false);
@@ -296,6 +307,7 @@ function IssueForm({
         );
       }
       setReview({
+        confirmation_id: crypto.randomUUID(),
         destination,
         reference: String(fields.get("reference") ?? "").trim(),
         allocations,
@@ -314,9 +326,11 @@ function IssueForm({
     if (!review || !item) return;
     const isCurrentSession = captureStockSession();
     void run(async () => {
+      pendingIssues.set(userId, { item, review });
       try {
         const result = await saveMovement(userId, "issue", () =>
           api<{ id: string }[]>("/issues", "POST", {
+            confirmation_id: review.confirmation_id,
             destination: review.destination,
             reference: review.reference,
             lines: [review.line],
@@ -329,6 +343,8 @@ function IssueForm({
           }),
         );
         if (!isCurrentSession()) return;
+        pendingIssues.delete(userId);
+        setUncertain(false);
         invalidateStockAfterIssue();
         onDestination(review.destination);
         issueDrafts.delete(userId);
@@ -345,6 +361,21 @@ function IssueForm({
         setSearch("");
       } catch (error) {
         if (!isCurrentSession()) return;
+        if (
+          !(
+            error instanceof ApiError &&
+            error.status !== undefined &&
+            error.status < 500
+          ) ||
+          (uncertain && [401, 403, 429].includes(error.status))
+        ) {
+          setUncertain(true);
+          throw new Error(
+            "The issue could not be confirmed. Retry this confirmation to check whether it saved.",
+          );
+        }
+        pendingIssues.delete(userId);
+        setUncertain(false);
         resumeEditing.current = true;
         setReview(undefined);
         if (chosen) {
@@ -665,7 +696,7 @@ function IssueForm({
           </p>
           <div className="issue-actions">
             <button
-              disabled={busy}
+              disabled={busy || uncertain}
               onClick={() => {
                 resumeEditing.current = true;
                 setReview(undefined);
@@ -678,7 +709,11 @@ function IssueForm({
               className="workspace-primary"
               onClick={confirm}
             >
-              {busy ? "Saving issue…" : "Confirm issue"}
+              {busy
+                ? "Saving issue…"
+                : uncertain
+                  ? "Retry confirmation"
+                  : "Confirm issue"}
             </button>
           </div>
         </section>

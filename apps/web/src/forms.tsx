@@ -10,6 +10,13 @@ export class ApiError extends Error {
   }
 }
 
+let apiSessionRevision = 0;
+export const sessionExpired = "clinic:session-expired";
+
+export function resetApiSession() {
+  apiSessionRevision++;
+}
+
 export const connectionLost = "clinic:connection-lost";
 
 export function reportConnectionFailure(cause: unknown) {
@@ -54,6 +61,7 @@ export async function api<T>(
       .split("; ")
       .find((cookie) => cookie.startsWith("csrf="))
       ?.slice(5) ?? "";
+  const revision = apiSessionRevision;
   const multipart = values instanceof FormData;
   const response = await fetch("/api/v1" + path, {
     method,
@@ -72,6 +80,14 @@ export async function api<T>(
   if (!response.ok) {
     reportApiFailure(response);
     const failure = await response.json().catch(() => undefined);
+    if (
+      response.status === 401 &&
+      failure?.error?.code === "UNAUTHENTICATED" &&
+      revision === apiSessionRevision &&
+      !signal?.aborted
+    ) {
+      window.dispatchEvent(new Event(sessionExpired));
+    }
     const { message = "Unable to complete the request. Try again.", details } =
       failure?.error ?? {};
     const fields: ApiError["fields"] = Array.isArray(details) ? details : [];

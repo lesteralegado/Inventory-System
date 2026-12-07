@@ -10,7 +10,11 @@ const note = z
   .max(1000)
   .transform((value) => value || null)
   .optional();
-const batchFields = { batch_id: z.uuid(), note };
+const batchFields = {
+  batch_id: z.uuid(),
+  confirmation_id: z.uuid().optional(),
+  note,
+};
 const requireOtherNote = (value: { reason: string; note?: string | null }) =>
   value.reason !== "other" || Boolean(value.note);
 const adjustment = z
